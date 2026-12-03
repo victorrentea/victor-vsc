@@ -6,7 +6,7 @@
 // iar bara de taburi nu spune nici care e cel mai proaspăt, nici cât de lung e.
 //
 // Aici: un view (webview, ca să aibă coloane) în containerul Explorer, vizibil doar cu `workbenchState == empty`, cu toate
-// taburile text din fereastră, cel mai recent modificat sus, pe coloane: zi | oră | nume |
+// taburile text din fereastră, cel mai recent modificat sus, pe coloane: dată (azi: ora) | nume |
 // linii (aliniate la dreapta). Click = tab-ul în față. Panoul nativ „No Folder Opened"
 // se ascunde la activare (`.removeView`; click-dreapta pe antet îl aduce înapoi).
 //
@@ -46,19 +46,14 @@ function countLines(text) {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n) => String(n).padStart(2, '0');
 
-/** Coloanele de dată: [zi, oră] — „today"/„yesterday"/„Mon" (săptămâna asta)/„26 Nov"/„26 Nov 2025", „07:39". */
-function whenParts(ms, now = Date.now()) {
-  if (!ms) return ['', ''];
+/** Coloana de dată: azi doar ora („07:39"), altfel doar data („26 Nov", alt an „26 Nov 2025"). */
+function whenCell(ms, now = Date.now()) {
+  if (!ms) return '';
   const d = new Date(ms);
-  const today = new Date(now); today.setHours(0, 0, 0, 0);
-  const day = new Date(d); day.setHours(0, 0, 0, 0);
-  const days = Math.round((today - day) / 86400000);
-  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  if (days <= 0) return ['today', hm];
-  if (days === 1) return ['yesterday', hm];
-  if (days < 7) return [d.toLocaleDateString('en-US', { weekday: 'short' }), hm];
+  const n = new Date(now);
+  if (d.toDateString() === n.toDateString()) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   const dm = `${d.getDate()} ${MONTHS[d.getMonth()]}`;
-  return [d.getFullYear() === new Date(now).getFullYear() ? dm : `${dm} ${d.getFullYear()}`, hm];
+  return d.getFullYear() === n.getFullYear() ? dm : `${dm} ${d.getFullYear()}`;
 }
 
 const untitledNo = (label) => { const m = /^Untitled-(\d+)$/.exec(label || ''); return m ? +m[1] : -1; };
@@ -171,9 +166,8 @@ function html(webview) {
   tr:hover { background: var(--vscode-list-hoverBackground); }
   tr.active { background: var(--vscode-list-inactiveSelectionBackground); color: var(--vscode-list-inactiveSelectionForeground, inherit); }
   td { white-space: nowrap; padding: 0 4px; font-variant-numeric: tabular-nums; }
-  td.day { padding-left: 12px; color: var(--vscode-descriptionForeground); }
-  td.time { color: var(--vscode-descriptionForeground); padding-right: 10px; }
-  tr.today td.day, tr.today td.time { color: var(--vscode-foreground); }
+  td.when { padding-left: 12px; padding-right: 10px; color: var(--vscode-descriptionForeground); }
+  tr.today td.when { color: var(--vscode-foreground); }
   td.name { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
   td.name.untitled { font-style: italic; }
   td.lines { text-align: right; padding-right: 12px; color: var(--vscode-descriptionForeground); }
@@ -187,9 +181,9 @@ function html(webview) {
     rows.replaceChildren(...data.notes.map((n) => {
       const tr = document.createElement('tr');
       if (n.key === data.active) tr.classList.add('active');
-      if (n.day === 'today') tr.classList.add('today');
+      if (n.today) tr.classList.add('today');
       tr.title = n.tip;
-      tr.append(cell('day', n.day), cell('time', n.time),
+      tr.append(cell('when', n.when),
         cell('name' + (n.untitled ? ' untitled' : ''), n.label), cell('lines', n.lines == null ? '' : String(n.lines)));
       tr.addEventListener('click', () => vscode.postMessage({ type: 'open', key: n.key }));
       return tr;
@@ -223,11 +217,11 @@ function register(context) {
       type: 'notes',
       active: activeKey(),
       notes: notes.map((n) => {
-        const [day, time] = whenParts(n.mtime, now);
+        const when = whenCell(n.mtime, now);
         const tip = [n.uri.scheme === 'file' ? n.uri.fsPath : n.label,
           n.mtime ? new Date(n.mtime).toLocaleString('ro-RO') : 'nemodificat de când există lista',
           n.firstLine ? `\n${n.firstLine}` : ''].filter(Boolean).join('\n');
-        return { key: n.key, label: n.label, untitled: n.uri.scheme === 'untitled', day, time, lines: n.lines, tip };
+        return { key: n.key, label: n.label, untitled: n.uri.scheme === 'untitled', when, today: /^\d\d:\d\d$/.test(when), lines: n.lines, tip };
       }),
     });
   };
@@ -274,7 +268,7 @@ function register(context) {
       refreshSoon(1500);
     }),
     vscode.workspace.onDidSaveTextDocument(() => refreshSoon()),
-    // „today" devine „yesterday" la miezul nopții; o dată pe minut ajunge.
+    // ora de azi devine dată la miezul nopții; o dată pe minut ajunge.
     { dispose: clearInterval.bind(null, setInterval(() => refreshSoon(0), 60000)) },
     { dispose: () => { clearTimeout(timer); clearTimeout(saveTimer); context.workspaceState.update(STAMPS_KEY, stamps); } },
   );
@@ -288,4 +282,4 @@ function register(context) {
   }
 }
 
-module.exports = { register, backupUri, countLines, whenParts, sortNotes };
+module.exports = { register, backupUri, countLines, whenCell, sortNotes };

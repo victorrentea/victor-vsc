@@ -5,7 +5,7 @@ const Module = require('module');
 // open-notes.js cere `vscode` doar pentru view; partea pură nu-l atinge.
 const load = Module._load;
 Module._load = (req, ...rest) => (req === 'vscode' ? {} : load(req, ...rest));
-const { backupUri, countLines, whenParts, sortNotes } = require('../open-notes');
+const { backupUri, countLines, whenCell, sortNotes } = require('../open-notes');
 Module._load = load;
 
 test('uri-ul din primul rând al unui backup hot exit', () => {
@@ -19,14 +19,13 @@ test('linii ca în editor', () => {
   assert.strictEqual(countLines('a\nb\n'), 3);
 });
 
-test('coloanele de dată: zi + oră', () => {
+test('o singură coloană de dată: azi ora, altfel data', () => {
   const now = new Date(2026, 11, 3, 9, 0).getTime();
-  assert.deepStrictEqual(whenParts(new Date(2026, 11, 3, 7, 39).getTime(), now), ['today', '07:39']);
-  assert.deepStrictEqual(whenParts(new Date(2026, 11, 2, 18, 2).getTime(), now), ['yesterday', '18:02']);
-  assert.deepStrictEqual(whenParts(new Date(2026, 10, 30, 14, 10).getTime(), now), ['Mon', '14:10']);
-  assert.deepStrictEqual(whenParts(new Date(2026, 10, 26, 10, 0).getTime(), now), ['26 Nov', '10:00']);
-  assert.deepStrictEqual(whenParts(new Date(2025, 10, 26, 10, 0).getTime(), now), ['26 Nov 2025', '10:00']);
-  assert.deepStrictEqual(whenParts(null, now), ['', '']);
+  assert.strictEqual(whenCell(new Date(2026, 11, 3, 7, 39).getTime(), now), '07:39');
+  assert.strictEqual(whenCell(new Date(2026, 11, 2, 18, 2).getTime(), now), '2 Dec');
+  assert.strictEqual(whenCell(new Date(2026, 10, 26, 10, 0).getTime(), now), '26 Nov');
+  assert.strictEqual(whenCell(new Date(2025, 10, 26, 10, 0).getTime(), now), '26 Nov 2025');
+  assert.strictEqual(whenCell(null, now), '');
 });
 
 test('cele mai recente sus; fără dată la coadă, cel mai mare Untitled-NNN întâi', () => {
