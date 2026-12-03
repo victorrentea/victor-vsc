@@ -3,7 +3,7 @@
   "publisher": "victorrentea",
   "displayName": "Victor VSC",
   "description": "IntelliJ-flavoured VS Code: expui icon theme, IntelliJ New UI colours, status-bar breadcrumb + problems + tools button, Markdown preview zoom, and a Claude terminal profile",
-  "version": "0.0.236",
+  "version": "0.0.237",
   "engines": {
     "vscode": "^1.70.0"
   },
@@ -297,7 +297,13 @@
           "gitDecoration.renamedResourceForeground": "#007C7C",
           "gitDecoration.conflictingResourceForeground": "#FF0000",
           "gitDecoration.stageModifiedResourceForeground": "#0032A0",
-          "gitDecoration.stageDeletedResourceForeground": "#616161"
+          "gitDecoration.stageDeletedResourceForeground": "#616161",
+          "editorInlayHint.parameterForeground": "#818594",
+          "editorInlayHint.parameterBackground": "#EBECF0",
+          "merge.currentHeaderBackground": "#A8E6B8B3",
+          "merge.currentContentBackground": "#D7F5DE80",
+          "merge.incomingHeaderBackground": "#A8CFF5B3",
+          "merge.incomingContentBackground": "#DCEBFA80"
         },
         "[IntelliJ IDEA Islands Dark]": {
           "editorLineNumber.activeForeground": "#FFFFFF",
@@ -341,7 +347,13 @@
           "symbolIcon.namespaceForeground": "#CED0D6",
           "symbolIcon.moduleForeground": "#CED0D6",
           "sideBar.foreground": "#D0D2D8",
-          "gitDecoration.ignoredResourceForeground": "#6F737A"
+          "gitDecoration.ignoredResourceForeground": "#6F737A",
+          "editorInlayHint.parameterForeground": "#868A90",
+          "editorInlayHint.parameterBackground": "#2D2E32",
+          "merge.currentHeaderBackground": "#6EE0934D",
+          "merge.currentContentBackground": "#3377544D",
+          "merge.incomingHeaderBackground": "#5FAFFA4D",
+          "merge.incomingContentBackground": "#3A60834D"
         }
       },
       "workbench.fontAliasing": "antialiased",

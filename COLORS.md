@@ -245,3 +245,15 @@ Deci:
   scope-uri în gramatica lui `alexkrechik.cucumberautocomplete`, pentru când un
   fișier e în modul `feature`. Injecția de tabel exclude `markup.table.cell`:
   fără asta se re-aplica în propria captură, la infinit.
+
+---
+
+## Hint-uri de parametri și conflicte de merge, ca-n IntelliJ New UI
+
+Luate din tema `compassak.intellij-idea-new-ui` (dezinstalată pe 3 dec 2026; Islands
+rămâne tema de bază, are mult mai multe reguli de sintaxă), pentru că Islands nu le setează:
+
+- `editorInlayHint.parameter*`: numele parametrilor apar pe o „pastilă” gri, ca
+  hint-urile din IntelliJ, nu ca text plutind pe fundalul editorului.
+- `merge.*`: la un conflict, blocul „current” e verde, iar „incoming” albastru.
+  Pe dark sunt valorile din compassak; pe light, aceleași nuanțe mai deschise.
