@@ -334,6 +334,12 @@ const zoom = (dir) => async () => {
 
 const MEMORY_CONFIG = 'victor-vsc.memoryConfig';
 
+// Valoarea „fără prezentare" a unei setări din SETTINGS: null = scoasă din stratul MEMORY.
+// Excepție: fereastra fără folder (cea de notițe) n-are deloc bara de taburi — taburile le
+// listează Explorer-ul (open-notes.js), cu dată și linii, deci bara e doar zgomot acolo.
+const isEmptyWindow = () => !vscode.workspace.workspaceFolders && !vscode.workspace.workspaceFile;
+const offValue = (k) => (k === 'workbench.editor.showTabs' && isEmptyWindow() ? 'none' : null);
+
 // Citit și de view-log.js: în prezentare, fereastra se vede pe proiector chiar nefocusată.
 let presenting = false;
 const isPresenting = () => presenting;
@@ -449,7 +455,7 @@ function register(context) {
     on = want;
     presenting = on;
     await vscode.commands.executeCommand(MEMORY_CONFIG,
-      Object.fromEntries(Object.entries(SETTINGS).map(([k, v]) => [k, on ? v : null])));
+      Object.fromEntries(Object.entries(SETTINGS).map(([k, v]) => [k, on ? v : offValue(k)])));
     // Ieșind din prezentare cu Zen (F12) rămas pornit, fereastra arăta tot
     // „blocată" în prezentare — Zen ascunde și el taburile și activity bar-ul.
     // Comanda nu face nimic fără Zen.
@@ -469,7 +475,7 @@ function register(context) {
   vscode.commands.getCommands(true).then(async (ids) => {
     if (!ids.includes(MEMORY_CONFIG)) return;
     await vscode.commands.executeCommand(MEMORY_CONFIG,
-      Object.fromEntries(Object.keys(SETTINGS).map((k) => [k, null])));
+      Object.fromEntries(Object.keys(SETTINGS).map((k) => [k, offValue(k)])));
     const alive = context.workspaceState.get(RESUME_KEY);
     if (!alive || Date.now() - alive > RESUME_WINDOW_MS) return;
     await editorReady();
