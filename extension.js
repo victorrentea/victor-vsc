@@ -21,6 +21,7 @@ const quickDefinition = require('./quick-definition');
 const commentClose = require('./comment-close');
 const windowCycle = require('./window-cycle');
 const noteSearch = require('./note-search');
+const openNotes = require('./open-notes');
 const watermark = require('./watermark');
 
 const SEP = '  ›  ';
@@ -407,6 +408,8 @@ function activate(context) {
   windowCycle.register(context);
   // 🔎 căsuța din title bar: caută în textul tuturor notițelor deschise (și untitled). Vezi note-search.js.
   noteSearch.register(context);
+  // Fereastra fără folder: Explorer-ul listează taburile, cel mai recent modificat sus, cu dată și linii. Vezi open-notes.js.
+  openNotes.register(context);
   // Editorul gol: folderul ferestrei + „Open another folder" în locul shortcut-urilor. Vezi watermark.js.
   watermark.register(context);
 
