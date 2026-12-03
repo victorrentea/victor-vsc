@@ -7,7 +7,7 @@
 //
 // Aici: un view (webview, ca să aibă coloane) în containerul Explorer, vizibil doar cu `workbenchState == empty`, cu toate
 // taburile text din fereastră, cel mai recent modificat sus, pe coloane: dată (azi: ora) | nume |
-// lungime (dreptunghiuri ▮ crescând de la stânga într-o coloană fixă, ca o bară de progres, câte unul la 100 de linii, max 3; cifra exactă doar în tooltip). Click = tab-ul în față. Panoul nativ „No Folder Opened"
+// lungime (bare verticale desenate, aliniate la dreapta, ca o bară de progres, câte una la 100 de linii, max 3; cifra exactă doar în tooltip). Click = tab-ul în față. Panoul nativ „No Folder Opened"
 // se ascunde la activare (`.removeView`; click-dreapta pe antet îl aduce înapoi).
 //
 // „Ultima modificare" = maximul dintre:
@@ -36,9 +36,9 @@ function backupUri(firstLine) {
   return m && /^[a-z][\w+.-]*:/i.test(m[1]) ? m[1] : null;
 }
 
-/** Lungimea fără cifre (cifra exactă distrage): un dreptunghi ▮ la fiecare sută de linii, maxim 3. */
+/** Lungimea fără cifre (cifra exactă distrage): câte bare verticale, una la fiecare sută de linii, maxim 3. */
 function linesCell(lines) {
-  return lines == null ? '' : '▮'.repeat(Math.min(3, Math.floor(lines / 100)));
+  return lines == null ? 0 : Math.min(3, Math.floor(lines / 100));
 }
 
 /** Numărul de linii ca în editor: textul gol are 1 linie, fiecare \n adaugă una. */
@@ -175,12 +175,14 @@ function html(webview) {
   tr.today td.when { color: var(--vscode-foreground); }
   td.name { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
   td.name.untitled { font-style: italic; }
-  td.lines { text-align: left; min-width: 2.6em; padding-right: 12px; letter-spacing: -1px; color: var(--vscode-descriptionForeground); }
+  td.lines { text-align: right; padding-right: 12px; line-height: 0; }
+  td.lines i { display: inline-block; width: 4px; height: 11px; margin-left: 2px; border-radius: 1px; background: var(--vscode-descriptionForeground); vertical-align: middle; }
 </style></head><body><table><tbody id="rows"></tbody></table>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
   const rows = document.getElementById('rows');
   const cell = (cls, text) => { const td = document.createElement('td'); td.className = cls; td.textContent = text; return td; };
+  const bars = (n) => { const td = cell('lines', ''); for (let i = 0; i < n; i++) td.append(document.createElement('i')); return td; };
   window.addEventListener('message', ({ data }) => {
     if (data.type !== 'notes') return;
     rows.replaceChildren(...data.notes.map((n) => {
@@ -189,7 +191,7 @@ function html(webview) {
       if (n.today) tr.classList.add('today');
       tr.title = n.tip;
       tr.append(cell('when', n.when),
-        cell('name' + (n.untitled ? ' untitled' : ''), n.label), cell('lines', n.lines));
+        cell('name' + (n.untitled ? ' untitled' : ''), n.label), bars(n.lines));
       tr.addEventListener('click', () => vscode.postMessage({ type: 'open', key: n.key }));
       return tr;
     }));
