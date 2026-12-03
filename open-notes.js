@@ -18,6 +18,9 @@
 //   - mtime-ul fișierului de pe disc (pentru cele salvate).
 // Taburile fără nicio dată (untitled-uri neatinse de când există extensia) stau sub cele datate,
 // cel mai mare `Untitled-NNN` întâi (creat mai recent).
+// Filtrul: căsuța din antetul „Explorer: Open Files" (desenată de vscode-patch/workbench.js) trimite
+// la fiecare tastă / la blur comanda `victor-vsc.filterOpenNotes` cu textul; în listă rămân doar
+// taburile care conțin TOATE cuvintele (în nume sau în text, fără diacritice și majuscule).
 // Numărul de linii vine din backup-urile hot exit (`Backups/<id fereastră goală>/{untitled,file}/*`,
 // primul rând = uri-ul), citite de pe disc, ca să nu încărcăm 150 de documente în extension host.
 
@@ -25,6 +28,7 @@ const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { fold } = require('./note-search');
 
 const BACKUPS = path.join(os.homedir(), 'Library', 'Application Support', 'Code', 'Backups');
 
@@ -175,6 +179,7 @@ function html(webview) {
   tr.today td.when { color: var(--vscode-foreground); }
   td.name { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
   td.name.untitled { font-style: italic; }
+  td.empty { padding: 4px 12px; color: var(--vscode-descriptionForeground); font-style: italic; }
   td.lines { text-align: right; padding-right: 12px; line-height: 0; }
   td.lines i { display: inline-block; width: 4px; height: 11px; margin-left: 2px; border-radius: 1px; background: var(--vscode-descriptionForeground); vertical-align: middle; }
 </style></head><body><table><tbody id="rows"></tbody></table>
@@ -185,6 +190,12 @@ function html(webview) {
   const bars = (n) => { const td = cell('lines', ''); for (let i = 0; i < n; i++) td.append(document.createElement('i')); return td; };
   window.addEventListener('message', ({ data }) => {
     if (data.type !== 'notes') return;
+    if (data.filtering && !data.notes.length) {
+      const tr = document.createElement('tr');
+      tr.append(cell('empty', 'No open file matches'));
+      rows.replaceChildren(tr);
+      return;
+    }
     rows.replaceChildren(...data.notes.map((n) => {
       const tr = document.createElement('tr');
       if (n.key === data.active) tr.classList.add('active');
@@ -198,6 +209,18 @@ function html(webview) {
   });
   vscode.postMessage({ type: 'ready' });
 </script></body></html>`;
+}
+
+/** Toate cuvintele din interogare apar în nume sau în text (fără diacritice și majuscule). */
+function matches(query, label, text) {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  const hay = fold(label + '\n' + text);
+  return words.every((w) => hay.includes(w));
+}
+
+/** Textul unui tab; un untitled restaurat din backup se încarcă abia la `openTextDocument`. */
+async function noteText(uri) {
+  try { return (await vscode.workspace.openTextDocument(uri)).getText(); } catch (_) { return ''; }
 }
 
 function activeKey() {
@@ -215,13 +238,23 @@ function register(context) {
 
   let view = null;
   let uris = new Map();
-  const push = () => {
+  let filter = '';
+  let pushing = 0;
+  const push = async () => {
     if (!view || !view.visible || !isEmptyWindow()) return;
+    const run = ++pushing;
     const now = Date.now();
-    const notes = collectNotes();
+    let notes = collectNotes();
+    if (filter.trim()) {
+      const q = filter;
+      const keep = await Promise.all(notes.map(async (n) => matches(q, n.label, await noteText(n.uri))));
+      if (run !== pushing) return; // între timp a venit o tastă nouă
+      notes = notes.filter((_, i) => keep[i]);
+    }
     uris = new Map(notes.map((n) => [n.key, n.uri]));
     view.webview.postMessage({
       type: 'notes',
+      filtering: !!filter.trim(),
       active: activeKey(),
       notes: notes.map((n) => {
         const when = whenCell(n.mtime, now);
@@ -239,6 +272,13 @@ function register(context) {
     clearTimeout(timer);
     timer = setTimeout(push, ms);
   };
+
+  context.subscriptions.push(vscode.commands.registerCommand('victor-vsc.filterOpenNotes', (q) => {
+    const next = typeof q === 'string' ? q : '';
+    if (next === filter) return;
+    filter = next;
+    refreshSoon(0);
+  }));
 
   context.subscriptions.push(vscode.window.registerWebviewViewProvider('victor-vsc.openNotes', {
     resolveWebviewView(webviewView) {
@@ -282,6 +322,15 @@ function register(context) {
   );
 
   if (isEmptyWindow()) {
+    // Puntea pentru căsuța de filtrare: comanda (pusă în bundle de vscode-patch/apply.sh, 3k)
+    // lasă ICommandService la îndemâna lui workbench.js. Intrarea ascunsă `notesfilter` îi
+    // spune lui workbench.js că fereastra are lista — acolo desenează căsuța și scoate
+    // căsuța „Search notes…" din title bar.
+    vscode.commands.executeCommand('victor-vsc.exposeCommands').then(undefined, () => {});
+    const marker = vscode.window.createStatusBarItem('notesfilter', vscode.StatusBarAlignment.Right, -2000009);
+    marker.name = marker.text = 'notesfilter';
+    marker.show();
+    context.subscriptions.push(marker);
     // Panoul nativ „No Folder Opened" are `canToggleVisibility: true`: îl scoatem, ca să rămână
     // doar lista. Click-dreapta pe antetul Explorer-ului îl aduce înapoi.
     setTimeout(() => {

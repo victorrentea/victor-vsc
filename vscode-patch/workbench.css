@@ -436,6 +436,7 @@
 .part.statusbar .statusbar-item[id="victorrentea.victor-vsc.termin"],
 .part.statusbar .statusbar-item[id="victorrentea.victor-vsc.termout"],
 .part.statusbar .statusbar-item[id="victorrentea.victor-vsc.notesearch"],
+.part.statusbar .statusbar-item[id="victorrentea.victor-vsc.notesfilter"],
 .part.statusbar .statusbar-item[id="victorrentea.victor-vsc.wmfolder"] {
   display: none;
 }
@@ -736,6 +737,38 @@
   border-color: var(--vscode-commandCenter-activeBorder);
 }
 .monaco-workbench.fullscreen .victor-notes { display: none; }
+
+/* 🔎 Filtrul listei „Open Files", în antetul Explorer-ului ferestrei fără folder (workbench.js,
+   ensureNotesFilter): un input adevărat, lângă „EXPLORER: OPEN FILES". */
+.part.sidebar > .composite.title > .victor-notes-filter {
+  flex: 1 1 auto;
+  min-width: 60px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  margin: 0 6px 0 8px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 4px;
+  border: 1px solid var(--vscode-input-border, var(--vscode-commandCenter-inactiveBorder));
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+}
+.victor-notes-filter:focus-within { border-color: var(--vscode-focusBorder); }
+.victor-notes-filter > .codicon { font-size: 12px; opacity: .6; }
+.victor-notes-filter > input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-transform: none;
+}
+.victor-notes-filter > input::placeholder { color: var(--vscode-input-placeholderForeground); }
 
 /* Image preview (nativ în workbench din 1.13x): un PNG transparent — tipic
    *.drawio.png exportat fără fundal — stă pe alb, nu pe carourile închise ale

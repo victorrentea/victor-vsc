@@ -154,6 +154,8 @@ const VICTOR_WATCH = false;   // apply.sh --watch pune true, pentru iterat pe CS
   }
 
   function ensureNotesBox() {
+    // Fereastra cu lista „Open Files" are căsuța în antetul Explorer-ului (ensureNotesFilter).
+    if (hasStatusItem('notesfilter')) { document.querySelector('.victor-notes')?.remove(); return; }
     const slot = document.querySelector('.titlebar-container > .titlebar-center');
     const tools = document.querySelector('.victor-tools');
     if (!slot || !tools || tools.parentElement !== slot) return;
@@ -173,6 +175,53 @@ const VICTOR_WATCH = false;   // apply.sh --watch pune true, pentru iterat pe CS
       box.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openNoteSearch(); });
     }
     if (box.parentElement !== slot || box.nextElementSibling !== tools) slot.insertBefore(box, tools);
+  }
+
+  // 🔎 Filtrul listei „Open Files", în antetul Explorer-ului ferestrei fără folder („EXPLORER:
+  // OPEN FILES"). Un input adevărat, nu o momeală: la fiecare tastă (cu 150 ms de răgaz) și la
+  // blur trimite textul extensiei prin comanda `victor-vsc.filterOpenNotes`, pe puntea
+  // `globalThis.__vicCommands` (apply.sh 3k). În listă rămân doar fișierele care se potrivesc.
+  // Esc golește. Antetul se reconstruiește la schimbarea view-ului, deci textul stă aici.
+  let notesFilter = '';
+  let filterTimer = null;
+  function sendNotesFilter(value) {
+    clearTimeout(filterTimer);
+    notesFilter = value;
+    globalThis.__vicCommands?.executeCommand('victor-vsc.filterOpenNotes', value).catch(() => {});
+  }
+
+  function ensureNotesFilter() {
+    if (!hasStatusItem('notesfilter')) return;
+    const title = document.querySelector('.part.sidebar > .composite.title');
+    const label = title?.querySelector(':scope > .title-label');
+    if (!label || !/open files/i.test(label.textContent || '')) {
+      title?.querySelector('.victor-notes-filter')?.remove();
+      return;
+    }
+    if (title.querySelector('.victor-notes-filter')) return;
+    const box = document.createElement('div');
+    box.className = 'victor-notes-filter';
+    const icon = document.createElement('span');
+    icon.className = 'codicon codicon-search';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = 'Search notes…';
+    input.spellcheck = false;
+    input.value = notesFilter;
+    input.addEventListener('input', () => {
+      clearTimeout(filterTimer);
+      filterTimer = setTimeout(() => sendNotesFilter(input.value), 150);
+    });
+    input.addEventListener('blur', () => { if (input.value !== notesFilter) sendNotesFilter(input.value); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { input.value = ''; sendNotesFilter(''); input.blur(); }
+      else if (e.key === 'Enter') sendNotesFilter(input.value);
+      // Tastele simple sunt ale căsuței; cele cu ⌘/⌃ rămân scurtături VS Code.
+      if (!e.metaKey && !e.ctrlKey) e.stopPropagation();
+    });
+    box.addEventListener('mousedown', (e) => e.stopPropagation());
+    box.append(icon, input);
+    label.after(box);
   }
 
   // Collapse All / Expand All lângă semafoare, doar în Vic Presentation: pentru
@@ -944,6 +993,10 @@ const VICTOR_WATCH = false;   // apply.sh --watch pune true, pentru iterat pe CS
   let fitDone = null;       // payload-ul tratat deja (poartă momentul intrării)
   let fitWatched = null;
 
+  function hasStatusItem(id) {
+    return !!document.querySelector(`.part.statusbar .statusbar-item[id="victorrentea.victor-vsc.${id}"]`);
+  }
+
   function pressStatusItem(id) {
     const item = document.querySelector(`.part.statusbar .statusbar-item[id="victorrentea.victor-vsc.${id}"]`);
     if (item) (item.querySelector('a.statusbar-item-label') || item).click();
@@ -1066,6 +1119,7 @@ const VICTOR_WATCH = false;   // apply.sh --watch pune true, pentru iterat pe CS
       const left = document.querySelector('.titlebar-container > .titlebar-left');
       ensureToolsButton();
       ensureNotesBox();
+      ensureNotesFilter();
       ensureFoldButtons();
       ensureUpdateWithAi();
       installPanelSidebarSync();

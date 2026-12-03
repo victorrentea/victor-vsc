@@ -434,6 +434,26 @@ elif 'Installation has been modified on disk' in src_js and '_showNotification()
         and 'this._showNotification()' in src_js:
     print('   ATENȚIE: nu găsesc apelul _showNotification din IntegrityService — bannerul „corrupt" rămâne')
 
+# 3k. puntea workbench.js → extensie. Din DOM, workbench.js putea doar APĂSA intrări de
+#     status bar, fără niciun text — dar căsuța de filtrare din antetul „Explorer: Open
+#     Files" trebuie să-i trimită extensiei ce tastează Victor. Comanda de aici rulează în
+#     renderer și lasă ICommandService în `globalThis.__vicCommands`; extensia o cheamă o
+#     dată la activare (open-notes.js), iar de acolo workbench.js execută comenzi cu
+#     argumente. Ancorele sunt cele de la 3h (exitZenMode) și 3i (decoratorul commandService).
+BRIDGE = '"victor-vsc.exposeCommands"'
+if BRIDGE in src_js:
+    pass                       # deja aplicat
+else:
+    m = re.search(r'(?<=;)([\w$]+)\.registerCommandAndKeybindingRule\(\{id:"workbench\.action\.exitZenMode"', src_js)
+    cmd = re.findall(r'(?:^|[^\w$.])([\w$]+)=[\w$]+\("commandService"\)', src_js)
+    if not m or len(cmd) != 1:
+        print('   ATENȚIE: nu găsesc ancorele pentru puntea de comenzi — filtrul din „Open Files" nu merge')
+    else:
+        src_js = src_js[:m.start()] + (f'{m.group(1)}.registerCommandAndKeybindingRule({{id:{BRIDGE},weight:0,'
+                 f'handler(s){{globalThis.__vicCommands=s.get({cmd[0]})}}}});') + src_js[m.start():]
+        open(bundle, 'w', encoding='utf8').write(src_js)
+        print('   puntea de comenzi workbench.js → extensie')
+
 # 4. checksum-urile din product.json, recalculate din ce e efectiv pe disc.
 #    Fără pasul ăsta VS Code arată la fiecare pornire „Your Code installation
 #    appears to be corrupt". Algoritmul e cel din sursă: base64(sha256(fișier)),
