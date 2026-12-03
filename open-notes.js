@@ -7,7 +7,7 @@
 //
 // Aici: un view (webview, ca să aibă coloane) în containerul Explorer, vizibil doar cu `workbenchState == empty`, cu toate
 // taburile text din fereastră, cel mai recent modificat sus, pe coloane: dată (azi: ora) | nume |
-// linii (aliniate la dreapta). Click = tab-ul în față. Panoul nativ „No Folder Opened"
+// lungime (liniuțe aliniate la dreapta, câte una la 100 de linii, max 3; cifra exactă doar în tooltip). Click = tab-ul în față. Panoul nativ „No Folder Opened"
 // se ascunde la activare (`.removeView`; click-dreapta pe antet îl aduce înapoi).
 //
 // „Ultima modificare" = maximul dintre:
@@ -34,6 +34,11 @@ const BACKUPS = path.join(os.homedir(), 'Library', 'Application Support', 'Code'
 function backupUri(firstLine) {
   const m = /^(\S+)(?: |$)/.exec(firstLine || '');
   return m && /^[a-z][\w+.-]*:/i.test(m[1]) ? m[1] : null;
+}
+
+/** Lungimea fără cifre (cifra exactă distrage): o liniuță la fiecare sută de linii, maxim 3. */
+function linesCell(lines) {
+  return lines == null ? '' : '–'.repeat(Math.min(3, Math.floor(lines / 100)));
 }
 
 /** Numărul de linii ca în editor: textul gol are 1 linie, fiecare \n adaugă una. */
@@ -184,7 +189,7 @@ function html(webview) {
       if (n.today) tr.classList.add('today');
       tr.title = n.tip;
       tr.append(cell('when', n.when),
-        cell('name' + (n.untitled ? ' untitled' : ''), n.label), cell('lines', n.lines == null ? '' : String(n.lines)));
+        cell('name' + (n.untitled ? ' untitled' : ''), n.label), cell('lines', n.lines));
       tr.addEventListener('click', () => vscode.postMessage({ type: 'open', key: n.key }));
       return tr;
     }));
@@ -220,8 +225,9 @@ function register(context) {
         const when = whenCell(n.mtime, now);
         const tip = [n.uri.scheme === 'file' ? n.uri.fsPath : n.label,
           n.mtime ? new Date(n.mtime).toLocaleString('ro-RO') : 'nemodificat de când există lista',
+          n.lines == null ? '' : `${n.lines} linii`,
           n.firstLine ? `\n${n.firstLine}` : ''].filter(Boolean).join('\n');
-        return { key: n.key, label: n.label, untitled: n.uri.scheme === 'untitled', when, today: /^\d\d:\d\d$/.test(when), lines: n.lines, tip };
+        return { key: n.key, label: n.label, untitled: n.uri.scheme === 'untitled', when, today: /^\d\d:\d\d$/.test(when), lines: linesCell(n.lines), tip };
       }),
     });
   };
@@ -282,4 +288,4 @@ function register(context) {
   }
 }
 
-module.exports = { register, backupUri, countLines, whenCell, sortNotes };
+module.exports = { register, backupUri, countLines, linesCell, whenCell, sortNotes };

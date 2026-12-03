@@ -5,7 +5,7 @@ const Module = require('module');
 // open-notes.js cere `vscode` doar pentru view; partea pură nu-l atinge.
 const load = Module._load;
 Module._load = (req, ...rest) => (req === 'vscode' ? {} : load(req, ...rest));
-const { backupUri, countLines, whenCell, sortNotes } = require('../open-notes');
+const { backupUri, countLines, linesCell, whenCell, sortNotes } = require('../open-notes');
 Module._load = load;
 
 test('uri-ul din primul rând al unui backup hot exit', () => {
@@ -17,6 +17,10 @@ test('uri-ul din primul rând al unui backup hot exit', () => {
 test('linii ca în editor', () => {
   assert.strictEqual(countLines(''), 1);
   assert.strictEqual(countLines('a\nb\n'), 3);
+});
+
+test('lungimea: o liniuță la 100 de linii, maxim 3', () => {
+  assert.deepStrictEqual([null, 1, 99, 100, 250, 399, 400, 5000].map(linesCell), ['', '', '', '–', '––', '–––', '–––', '–––']);
 });
 
 test('o singură coloană de dată: azi ora, altfel data', () => {
