@@ -46,13 +46,13 @@ function countLines(text) {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n) => String(n).padStart(2, '0');
 
-/** Coloana de dată: azi doar ora („07:39"), altfel doar data („26 Nov", alt an „26 Nov 2025"). */
+/** Coloana de dată: azi doar ora („07:39"), altfel doar data („Nov 26", alt an „Nov 26 2025"). */
 function whenCell(ms, now = Date.now()) {
   if (!ms) return '';
   const d = new Date(ms);
   const n = new Date(now);
   if (d.toDateString() === n.toDateString()) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  const dm = `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  const dm = `${MONTHS[d.getMonth()]} ${d.getDate()}`;
   return d.getFullYear() === n.getFullYear() ? dm : `${dm} ${d.getFullYear()}`;
 }
 

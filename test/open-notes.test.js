@@ -22,9 +22,9 @@ test('linii ca în editor', () => {
 test('o singură coloană de dată: azi ora, altfel data', () => {
   const now = new Date(2026, 11, 3, 9, 0).getTime();
   assert.strictEqual(whenCell(new Date(2026, 11, 3, 7, 39).getTime(), now), '07:39');
-  assert.strictEqual(whenCell(new Date(2026, 11, 2, 18, 2).getTime(), now), '2 Dec');
-  assert.strictEqual(whenCell(new Date(2026, 10, 26, 10, 0).getTime(), now), '26 Nov');
-  assert.strictEqual(whenCell(new Date(2025, 10, 26, 10, 0).getTime(), now), '26 Nov 2025');
+  assert.strictEqual(whenCell(new Date(2026, 11, 2, 18, 2).getTime(), now), 'Dec 2');
+  assert.strictEqual(whenCell(new Date(2026, 10, 26, 10, 0).getTime(), now), 'Nov 26');
+  assert.strictEqual(whenCell(new Date(2025, 10, 26, 10, 0).getTime(), now), 'Nov 26 2025');
   assert.strictEqual(whenCell(null, now), '');
 });
 
