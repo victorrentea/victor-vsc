@@ -19,8 +19,8 @@ test('linii ca în editor', () => {
   assert.strictEqual(countLines('a\nb\n'), 3);
 });
 
-test('lungimea: o liniuță la 100 de linii, maxim 3', () => {
-  assert.deepStrictEqual([null, 1, 99, 100, 250, 399, 400, 5000].map(linesCell), ['', '', '', '–', '––', '–––', '–––', '–––']);
+test('lungimea: un ▮ la 100 de linii, maxim 3', () => {
+  assert.deepStrictEqual([null, 1, 99, 100, 250, 399, 400, 5000].map(linesCell), ['', '', '', '▮', '▮▮', '▮▮▮', '▮▮▮', '▮▮▮']);
 });
 
 test('o singură coloană de dată: azi ora, altfel data', () => {

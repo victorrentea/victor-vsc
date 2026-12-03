@@ -7,7 +7,7 @@
 //
 // Aici: un view (webview, ca să aibă coloane) în containerul Explorer, vizibil doar cu `workbenchState == empty`, cu toate
 // taburile text din fereastră, cel mai recent modificat sus, pe coloane: dată (azi: ora) | nume |
-// lungime (liniuțe aliniate la dreapta, câte una la 100 de linii, max 3; cifra exactă doar în tooltip). Click = tab-ul în față. Panoul nativ „No Folder Opened"
+// lungime (dreptunghiuri ▮ crescând de la stânga într-o coloană fixă, ca o bară de progres, câte unul la 100 de linii, max 3; cifra exactă doar în tooltip). Click = tab-ul în față. Panoul nativ „No Folder Opened"
 // se ascunde la activare (`.removeView`; click-dreapta pe antet îl aduce înapoi).
 //
 // „Ultima modificare" = maximul dintre:
@@ -36,9 +36,9 @@ function backupUri(firstLine) {
   return m && /^[a-z][\w+.-]*:/i.test(m[1]) ? m[1] : null;
 }
 
-/** Lungimea fără cifre (cifra exactă distrage): o liniuță la fiecare sută de linii, maxim 3. */
+/** Lungimea fără cifre (cifra exactă distrage): un dreptunghi ▮ la fiecare sută de linii, maxim 3. */
 function linesCell(lines) {
-  return lines == null ? '' : '–'.repeat(Math.min(3, Math.floor(lines / 100)));
+  return lines == null ? '' : '▮'.repeat(Math.min(3, Math.floor(lines / 100)));
 }
 
 /** Numărul de linii ca în editor: textul gol are 1 linie, fiecare \n adaugă una. */
@@ -175,7 +175,7 @@ function html(webview) {
   tr.today td.when { color: var(--vscode-foreground); }
   td.name { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
   td.name.untitled { font-style: italic; }
-  td.lines { text-align: right; padding-right: 12px; color: var(--vscode-descriptionForeground); }
+  td.lines { text-align: left; min-width: 2.6em; padding-right: 12px; letter-spacing: -1px; color: var(--vscode-descriptionForeground); }
 </style></head><body><table><tbody id="rows"></tbody></table>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
