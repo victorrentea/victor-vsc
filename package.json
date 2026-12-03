@@ -3,7 +3,7 @@
   "publisher": "victorrentea",
   "displayName": "Victor VSC",
   "description": "IntelliJ-flavoured VS Code: expui icon theme, IntelliJ New UI colours, status-bar breadcrumb + problems + tools button, Markdown preview zoom, and a Claude terminal profile",
-  "version": "0.0.228",
+  "version": "0.0.229",
   "engines": {
     "vscode": "^1.70.0"
   },
@@ -13,6 +13,7 @@
   "main": "./extension.js",
   "activationEvents": [
     "onStartupFinished",
+    "onView:victor-vsc.openNotes",
     "onTerminalProfile:victor-vsc.claude",
     "onCustomEditor:victor-vsc.pumlDiagram",
     "onCustomEditor:victor-vsc.openapiPreview",
@@ -748,6 +749,7 @@
         {
           "id": "victor-vsc.openNotes",
           "name": "Open Files",
+          "type": "webview",
           "when": "workbenchState == empty"
         }
       ]

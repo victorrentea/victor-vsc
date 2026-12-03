@@ -5,9 +5,9 @@
 // trăiesc acolo ca zeci de taburi (`Untitled-NNN` nesalvate + câte un `notes.txt` per client),
 // iar bara de taburi nu spune nici care e cel mai proaspăt, nici cât de lung e.
 //
-// Aici: un view în containerul Explorer, vizibil doar cu `workbenchState == empty`, cu toate
-// taburile text din fereastră, cel mai recent modificat sus, fiecare cu data ultimei
-// modificări și numărul de linii. Click = tab-ul în față. Panoul nativ „No Folder Opened"
+// Aici: un view (webview, ca să aibă coloane) în containerul Explorer, vizibil doar cu `workbenchState == empty`, cu toate
+// taburile text din fereastră, cel mai recent modificat sus, pe coloane: zi | oră | nume |
+// linii (aliniate la dreapta). Click = tab-ul în față. Panoul nativ „No Folder Opened"
 // se ascunde la activare (`.removeView`; click-dreapta pe antet îl aduce înapoi).
 //
 // „Ultima modificare" = maximul dintre:
@@ -46,27 +46,19 @@ function countLines(text) {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n) => String(n).padStart(2, '0');
 
-/** „today 07:39", „yesterday 18:02", „Tue 14:10" (săptămâna asta), „26 Nov", „26 Nov 2025". */
-function formatWhen(ms, now = Date.now()) {
-  if (!ms) return '';
+/** Coloanele de dată: [zi, oră] — „today"/„yesterday"/„Mon" (săptămâna asta)/„26 Nov"/„26 Nov 2025", „07:39". */
+function whenParts(ms, now = Date.now()) {
+  if (!ms) return ['', ''];
   const d = new Date(ms);
   const today = new Date(now); today.setHours(0, 0, 0, 0);
   const day = new Date(d); day.setHours(0, 0, 0, 0);
   const days = Math.round((today - day) / 86400000);
   const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  if (days <= 0) return `today ${hm}`;
-  if (days === 1) return `yesterday ${hm}`;
-  if (days < 7) return `${d.toLocaleDateString('en-US', { weekday: 'short' })} ${hm}`;
+  if (days <= 0) return ['today', hm];
+  if (days === 1) return ['yesterday', hm];
+  if (days < 7) return [d.toLocaleDateString('en-US', { weekday: 'short' }), hm];
   const dm = `${d.getDate()} ${MONTHS[d.getMonth()]}`;
-  return d.getFullYear() === new Date(now).getFullYear() ? dm : `${dm} ${d.getFullYear()}`;
-}
-
-function describe(note, now) {
-  const parts = [];
-  const when = formatWhen(note.mtime, now);
-  if (when) parts.push(when);
-  if (note.lines != null) parts.push(`${note.lines} line${note.lines === 1 ? '' : 's'}`);
-  return parts.join(' · ');
+  return [d.getFullYear() === new Date(now).getFullYear() ? dm : `${dm} ${d.getFullYear()}`, hm];
 }
 
 const untitledNo = (label) => { const m = /^Untitled-(\d+)$/.exec(label || ''); return m ? +m[1] : -1; };
@@ -165,35 +157,51 @@ function firstLine(text) {
   return line ? line.trim().slice(0, 120) : null;
 }
 
-class NotesProvider {
-  constructor() {
-    this._emitter = new vscode.EventEmitter();
-    this.onDidChangeTreeData = this._emitter.event;
-    this.items = new Map();
-  }
-  refresh() { this._emitter.fire(); }
-  getChildren(element) {
-    if (element) return [];
-    const now = Date.now();
-    this.items = new Map();
-    return collectNotes().map((n) => {
-      const item = new vscode.TreeItem(n.label, vscode.TreeItemCollapsibleState.None);
-      item.id = n.key;
-      item.resourceUri = n.uri;
-      item.iconPath = vscode.ThemeIcon.File;
-      item.description = describe(n, now);
-      const tip = new vscode.MarkdownString();
-      tip.appendText(n.uri.scheme === 'file' ? n.uri.fsPath : n.label);
-      if (n.mtime) tip.appendText(`\n${new Date(n.mtime).toLocaleString('ro-RO')}`);
-      if (n.firstLine) tip.appendText(`\n\n${n.firstLine}`);
-      item.tooltip = tip;
-      item.command = { command: 'vscode.open', title: 'Open', arguments: [n.uri, { preview: false }] };
-      this.items.set(n.key, item);
-      return item;
-    });
-  }
-  getTreeItem(item) { return item; }
-  getParent() { return undefined; }
+// Webview, nu TreeView: un TreeItem are doar etichetă + descriere gri lipită de ea — fără
+// coloane și fără aliniere la dreapta, iar Victor a vrut data ca primă coloană și liniile
+// aliniate la dreapta. Culorile/fontul vin din variabilele CSS ale temei, deci arată ca o listă nativă.
+function html(webview) {
+  const nonce = Math.random().toString(36).slice(2);
+  return `<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<style>
+  body { padding: 0; margin: 0; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); user-select: none; }
+  table { width: 100%; border-collapse: collapse; table-layout: auto; }
+  tr { height: 22px; cursor: pointer; }
+  tr:hover { background: var(--vscode-list-hoverBackground); }
+  tr.active { background: var(--vscode-list-inactiveSelectionBackground); color: var(--vscode-list-inactiveSelectionForeground, inherit); }
+  td { white-space: nowrap; padding: 0 4px; font-variant-numeric: tabular-nums; }
+  td.day { padding-left: 12px; color: var(--vscode-descriptionForeground); }
+  td.time { color: var(--vscode-descriptionForeground); padding-right: 10px; }
+  tr.today td.day, tr.today td.time { color: var(--vscode-foreground); }
+  td.name { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  td.name.untitled { font-style: italic; }
+  td.lines { text-align: right; padding-right: 12px; color: var(--vscode-descriptionForeground); }
+</style></head><body><table><tbody id="rows"></tbody></table>
+<script nonce="${nonce}">
+  const vscode = acquireVsCodeApi();
+  const rows = document.getElementById('rows');
+  const cell = (cls, text) => { const td = document.createElement('td'); td.className = cls; td.textContent = text; return td; };
+  window.addEventListener('message', ({ data }) => {
+    if (data.type !== 'notes') return;
+    rows.replaceChildren(...data.notes.map((n) => {
+      const tr = document.createElement('tr');
+      if (n.key === data.active) tr.classList.add('active');
+      if (n.day === 'today') tr.classList.add('today');
+      tr.title = n.tip;
+      tr.append(cell('day', n.day), cell('time', n.time),
+        cell('name' + (n.untitled ? ' untitled' : ''), n.label), cell('lines', n.lines == null ? '' : String(n.lines)));
+      tr.addEventListener('click', () => vscode.postMessage({ type: 'open', key: n.key }));
+      return tr;
+    }));
+  });
+  vscode.postMessage({ type: 'ready' });
+</script></body></html>`;
+}
+
+function activeKey() {
+  const tab = vscode.window.tabGroups.activeTabGroup && vscode.window.tabGroups.activeTabGroup.activeTab;
+  return tab && tab.input instanceof vscode.TabInputText ? tab.input.uri.toString() : null;
 }
 
 function register(context) {
@@ -203,21 +211,51 @@ function register(context) {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => context.workspaceState.update(STAMPS_KEY, stamps), 2000);
   };
-  const provider = new NotesProvider();
-  const view = vscode.window.createTreeView('victor-vsc.openNotes', { treeDataProvider: provider });
-  context.subscriptions.push(view);
+
+  let view = null;
+  let uris = new Map();
+  const push = () => {
+    if (!view || !view.visible || !isEmptyWindow()) return;
+    const now = Date.now();
+    const notes = collectNotes();
+    uris = new Map(notes.map((n) => [n.key, n.uri]));
+    view.webview.postMessage({
+      type: 'notes',
+      active: activeKey(),
+      notes: notes.map((n) => {
+        const [day, time] = whenParts(n.mtime, now);
+        const tip = [n.uri.scheme === 'file' ? n.uri.fsPath : n.label,
+          n.mtime ? new Date(n.mtime).toLocaleString('ro-RO') : 'nemodificat de când există lista',
+          n.firstLine ? `\n${n.firstLine}` : ''].filter(Boolean).join('\n');
+        return { key: n.key, label: n.label, untitled: n.uri.scheme === 'untitled', day, time, lines: n.lines, tip };
+      }),
+    });
+  };
 
   let timer = null;
   const refreshSoon = (ms = 800) => {
-    if (!isEmptyWindow() || !view.visible) return;
     clearTimeout(timer);
-    timer = setTimeout(() => provider.refresh(), ms);
+    timer = setTimeout(push, ms);
   };
 
+  context.subscriptions.push(vscode.window.registerWebviewViewProvider('victor-vsc.openNotes', {
+    resolveWebviewView(webviewView) {
+      view = webviewView;
+      webviewView.webview.options = { enableScripts: true };
+      webviewView.webview.html = html(webviewView.webview);
+      webviewView.webview.onDidReceiveMessage((msg) => {
+        if (msg.type === 'ready') push();
+        else if (msg.type === 'open' && uris.has(msg.key)) {
+          vscode.commands.executeCommand('vscode.open', uris.get(msg.key), { preview: false });
+        }
+      });
+      webviewView.onDidChangeVisibility(() => refreshSoon(0));
+      webviewView.onDidDispose(() => { if (view === webviewView) view = null; });
+    },
+  }));
+
   context.subscriptions.push(
-    view.onDidChangeVisibility(() => refreshSoon(0)),
     vscode.window.tabGroups.onDidChangeTabs((e) => {
-      if (!e.opened.length && !e.closed.length) return;
       // Un Untitled-NNN închis își eliberează numărul: ștampila lui nu trebuie să treacă pe următorul.
       const open = new Set();
       for (const g of vscode.window.tabGroups.all) for (const t of g.tabs) if (t.input instanceof vscode.TabInputText) open.add(t.input.uri.toString());
@@ -227,7 +265,7 @@ function register(context) {
         if (k && k.startsWith('untitled:') && !open.has(k) && k in stamps) { delete stamps[k]; changed = true; }
       }
       if (changed) saveStamps();
-      refreshSoon();
+      refreshSoon(e.opened.length || e.closed.length ? 800 : 100); // altfel: s-a schimbat doar tab-ul activ
     }),
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (!e.contentChanges.length || !/^(untitled|file)$/.test(e.document.uri.scheme)) return;
@@ -236,7 +274,7 @@ function register(context) {
       refreshSoon(1500);
     }),
     vscode.workspace.onDidSaveTextDocument(() => refreshSoon()),
-    // „today 07:39" devine „yesterday" la miezul nopții; o dată pe minut ajunge.
+    // „today" devine „yesterday" la miezul nopții; o dată pe minut ajunge.
     { dispose: clearInterval.bind(null, setInterval(() => refreshSoon(0), 60000)) },
     { dispose: () => { clearTimeout(timer); clearTimeout(saveTimer); context.workspaceState.update(STAMPS_KEY, stamps); } },
   );
@@ -250,4 +288,4 @@ function register(context) {
   }
 }
 
-module.exports = { register, backupUri, countLines, formatWhen, describe, sortNotes };
+module.exports = { register, backupUri, countLines, whenParts, sortNotes };
