@@ -243,7 +243,11 @@ const VICTOR_WATCH = false;   // apply.sh --watch pune true, pentru iterat pe CS
     const sidebar = document.querySelector('.part.sidebar')?.getBoundingClientRect();
     const pane = notesPaneBox();
     if (!sidebar || !pane) return;
-    if (!tip) { tip = document.createElement('div'); tip.className = 'victor-note-tip'; document.body.append(tip); }
+    // În `.monaco-workbench`, nu în body: acolo sunt definite variabilele de culoare ale temei
+    // (în body, textul cădea pe culoarea implicită, închisă pe fond închis).
+    const host = document.querySelector('.monaco-workbench') || document.body;
+    if (!tip) { tip = document.createElement('div'); tip.className = 'victor-note-tip'; }
+    if (tip.parentElement !== host) host.append(tip);
     // Fontul editorului (familia; mărimea plafonată, ca în prezentare să nu crească odată cu zoom-ul).
     const lines = document.querySelector('.part.editor .monaco-editor .view-lines');
     if (lines) {

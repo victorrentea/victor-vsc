@@ -781,7 +781,7 @@
 /* Tooltip-ul listei „Open Files" (open-notes.js + workbench.js ensureNoteTips): în dreapta
    sidebar-ului, peste editor, ca să nu acopere celelalte notițe. */
 .victor-note-tip { position: fixed; z-index: 2600; pointer-events: none; box-sizing: border-box;
-  background: var(--vscode-editorHoverWidget-background, #1e1f22); color: var(--vscode-editorHoverWidget-foreground, var(--vscode-editor-foreground));
+  background: var(--vscode-editorHoverWidget-background, #1e1f22); color: var(--vscode-editorHoverWidget-foreground, #ccc);
   border: 1px solid var(--vscode-editorHoverWidget-border, rgba(255, 255, 255, 0.18)); border-radius: 4px; padding: 5px 8px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); opacity: 0; transform: translateX(-4px);
   transition: opacity 120ms ease, transform 120ms ease; }
