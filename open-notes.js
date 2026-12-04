@@ -7,7 +7,8 @@
 //
 // Aici: un view (webview, ca să aibă coloane) în containerul Explorer, vizibil doar cu `workbenchState == empty`, cu toate
 // taburile text din fereastră, cel mai recent modificat sus, pe coloane: dată (azi: ora) | nume |
-// lungime (bare verticale desenate, aliniate la dreapta, ca o bară de progres, câte una la 100 de linii, max 3; cifra exactă doar în tooltip). Click = tab-ul în față. Panoul nativ „No Folder Opened"
+// lungime (bare verticale desenate, aliniate la dreapta, ca o bară de progres, câte una la 100 de linii, max 3; cifra exactă doar în tooltip). Click = tab-ul în față.
+// Hover pe un rând (150 ms) = tooltip propriu cu primele ~12 rânduri ale notiței (din document, backup sau disc). Panoul nativ „No Folder Opened"
 // se ascunde la activare (`.removeView`; click-dreapta pe antet îl aduce înapoi).
 //
 // „Ultima modificare" = maximul dintre:
@@ -43,6 +44,19 @@ function backupUri(firstLine) {
 /** Lungimea fără cifre (cifra exactă distrage): câte bare verticale, una la fiecare sută de linii, maxim 3. */
 function linesCell(lines) {
   return lines == null ? 0 : Math.min(3, Math.floor(lines / 100));
+}
+
+/** Primele rânduri ale notiței, pentru tooltip: fără golurile de la început, rânduri lungi tăiate. */
+const PREVIEW_LINES = 12;
+function previewLines(text, n = PREVIEW_LINES) {
+  if (!text) return [];
+  const all = text.split(/\r?\n/);
+  let i = 0;
+  while (i < all.length && !all[i].trim()) i++;
+  const out = all.slice(i, i + n).map((l) => l.replace(/\s+$/, '').replace(/\t/g, '  '))
+    .map((l) => (l.length > 160 ? l.slice(0, 159) + '…' : l));
+  while (out.length && !out[out.length - 1]) out.pop();
+  return out;
 }
 
 /** Numărul de linii ca în editor: textul gol are 1 linie, fiecare \n adaugă una. */
@@ -103,12 +117,13 @@ function readBackups() {
             const raw = fs.readFileSync(p, 'utf8');
             const nl = raw.indexOf('\n');
             const uri = backupUri(nl < 0 ? raw : raw.slice(0, nl));
-            entry = { mtimeMs: st.mtimeMs, uri, lines: nl < 0 ? 1 : countLines(raw.slice(nl + 1)) };
+            const body = nl < 0 ? '' : raw.slice(nl + 1);
+            entry = { mtimeMs: st.mtimeMs, uri, lines: countLines(body), head: previewLines(body) };
             backupCache.set(p, entry);
           }
           if (!entry.uri) continue;
           const prev = out.get(entry.uri);
-          if (!prev || prev.mtimeMs < entry.mtimeMs) out.set(entry.uri, { mtimeMs: entry.mtimeMs, lines: entry.lines });
+          if (!prev || prev.mtimeMs < entry.mtimeMs) out.set(entry.uri, { mtimeMs: entry.mtimeMs, lines: entry.lines, head: entry.head });
         } catch (_) { /* backup șters între readdir și stat */ }
       }
     }
@@ -142,23 +157,24 @@ function collectNotes() {
       const backup = backups.get(key);
       let mtime = stamps[key] || 0;
       let lines = doc ? doc.lineCount : backup ? backup.lines : null;
+      // Previzualizarea: documentul încărcat (are și ce n-a ajuns încă în backup), apoi backup-ul, apoi discul.
+      let head = doc ? previewLines(doc.getText()) : backup ? backup.head : null;
       if (uri.scheme === 'file') {
         try {
           const st = fs.statSync(uri.fsPath);
           mtime = Math.max(mtime, st.mtimeMs);
-          if (lines == null && st.size < 20 * 1024 * 1024) lines = countLines(fs.readFileSync(uri.fsPath, 'utf8'));
+          if ((lines == null || head == null) && st.size < 20 * 1024 * 1024) {
+            const text = fs.readFileSync(uri.fsPath, 'utf8');
+            if (lines == null) lines = countLines(text);
+            if (head == null) head = previewLines(text);
+          }
         } catch (_) { /* fișier șters: rămâne ce știm */ }
       }
       if (lines == null && uri.scheme === 'untitled') lines = 1; // untitled gol: fără backup
-      notes.push({ uri, key, label: tab.label, mtime: mtime || null, lines, firstLine: doc ? firstLine(doc.getText()) : null });
+      notes.push({ uri, key, label: tab.label, mtime: mtime || null, lines, head: head || [] });
     }
   }
   return sortNotes(notes);
-}
-
-function firstLine(text) {
-  const line = text.split(/\r?\n/).find((l) => l.trim());
-  return line ? line.trim().slice(0, 120) : null;
 }
 
 // Webview, nu TreeView: un TreeItem are doar etichetă + descriere gri lipită de ea — fără
@@ -181,15 +197,55 @@ function html(webview) {
   td.name.untitled { font-style: italic; }
   td.empty { padding: 4px 12px; color: var(--vscode-descriptionForeground); font-style: italic; }
   td.lines { text-align: right; padding-right: 12px; line-height: 0; }
+  /* Tooltip-ul propriu (nu \`title\`: apare târziu, nu se poate stiliza, iar textul notiței vrea font monospace). */
+  #tip { position: fixed; z-index: 10; pointer-events: none; left: 8px; max-width: calc(100vw - 16px); box-sizing: border-box;
+    background: rgba(20, 20, 22, 0.96); color: #fff; border-radius: 6px; padding: 6px 9px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    opacity: 0; transform: translateY(4px); transition: opacity 120ms ease, transform 120ms ease; }
+  #tip.visible { opacity: 1; transform: translateY(0); }
+  #tip .meta { font-size: 11px; color: rgba(255, 255, 255, 0.6); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #tip pre { margin: 0; font-family: var(--vscode-editor-font-family); font-size: 11px; line-height: 1.35; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  #tip pre div { overflow: hidden; text-overflow: ellipsis; }
+  #tip .none { font-style: italic; color: rgba(255, 255, 255, 0.6); }
   td.lines i { display: inline-block; width: 4px; height: 11px; margin-left: 2px; border-radius: 1px; background: var(--vscode-descriptionForeground); vertical-align: middle; }
-</style></head><body><table><tbody id="rows"></tbody></table>
+</style></head><body><table><tbody id="rows"></tbody></table><div id="tip"></div>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
   const rows = document.getElementById('rows');
   const cell = (cls, text) => { const td = document.createElement('td'); td.className = cls; td.textContent = text; return td; };
+  // Tooltip: unul singur, poziționat la fiecare afișare sub rând (sau deasupra, dacă nu încape).
+  const tip = document.getElementById('tip');
+  let tipTimer = null, tipRow = null;
+  const hideTip = () => { clearTimeout(tipTimer); tipRow = null; tip.classList.remove('visible'); };
+  const showTip = (tr) => {
+    const n = tr._note;
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = n.meta;
+    const pre = document.createElement('pre');
+    for (const l of n.head) { const d = document.createElement('div'); d.textContent = l || ' '; pre.append(d); }
+    if (!n.head.length) { const d = document.createElement('div'); d.className = 'none'; d.textContent = '(gol)'; pre.append(d); }
+    tip.replaceChildren(meta, pre);
+    const r = tr.getBoundingClientRect();
+    const h = tip.offsetHeight;
+    const below = r.bottom + 4;
+    tip.style.top = (below + h <= window.innerHeight - 8 || r.top - 4 - h < 8 ? Math.min(below, Math.max(8, window.innerHeight - 8 - h)) : r.top - 4 - h) + 'px';
+    tip.classList.add('visible');
+  };
+  rows.addEventListener('mouseover', (e) => {
+    const tr = e.target.closest('tr');
+    if (!tr || !tr._note || tr === tipRow) return;
+    hideTip();
+    tipRow = tr;
+    tipTimer = setTimeout(() => { if (tipRow === tr) showTip(tr); }, 150);
+  });
+  rows.addEventListener('mouseleave', hideTip);
+  window.addEventListener('scroll', hideTip, true);
+  window.addEventListener('blur', hideTip);
   const bars = (n) => { const td = cell('lines', ''); for (let i = 0; i < n; i++) td.append(document.createElement('i')); return td; };
   window.addEventListener('message', ({ data }) => {
     if (data.type !== 'notes') return;
+    const hovered = tipRow && tipRow._note && tipRow._note.key;
+    hideTip();
     if (data.filtering && !data.notes.length) {
       const tr = document.createElement('tr');
       tr.append(cell('empty', 'No open file matches'));
@@ -200,12 +256,15 @@ function html(webview) {
       const tr = document.createElement('tr');
       if (n.key === data.active) tr.classList.add('active');
       if (n.today) tr.classList.add('today');
-      tr.title = n.tip;
+      tr._note = n;
       tr.append(cell('when', n.when),
         cell('name' + (n.untitled ? ' untitled' : ''), n.label), bars(n.lines));
       tr.addEventListener('click', () => vscode.postMessage({ type: 'open', key: n.key }));
       return tr;
     }));
+    // Lista se redesenează (o editare, minutul care trece): tooltip-ul rândului de sub mouse rămâne.
+    const again = hovered && [...rows.children].find((tr) => tr._note && tr._note.key === hovered);
+    if (again && again.matches(':hover')) { tipRow = again; showTip(again); }
   });
   vscode.postMessage({ type: 'ready' });
 </script></body></html>`;
@@ -258,11 +317,10 @@ function register(context) {
       active: activeKey(),
       notes: notes.map((n) => {
         const when = whenCell(n.mtime, now);
-        const tip = [n.uri.scheme === 'file' ? n.uri.fsPath : n.label,
-          n.mtime ? new Date(n.mtime).toLocaleString('ro-RO') : 'nemodificat de când există lista',
-          n.lines == null ? '' : `${n.lines} linii`,
-          n.firstLine ? `\n${n.firstLine}` : ''].filter(Boolean).join('\n');
-        return { key: n.key, label: n.label, untitled: n.uri.scheme === 'untitled', when, today: /^\d\d:\d\d$/.test(when), lines: linesCell(n.lines), tip };
+        const meta = [n.uri.scheme === 'file' ? n.uri.fsPath : n.label,
+          n.mtime ? new Date(n.mtime).toLocaleString('ro-RO') : null,
+          n.lines == null ? null : `${n.lines} linii`].filter(Boolean).join(' · ');
+        return { key: n.key, label: n.label, untitled: n.uri.scheme === 'untitled', when, today: /^\d\d:\d\d$/.test(when), lines: linesCell(n.lines), meta, head: n.head };
       }),
     });
   };
@@ -339,4 +397,4 @@ function register(context) {
   }
 }
 
-module.exports = { register, backupUri, countLines, linesCell, whenCell, sortNotes };
+module.exports = { register, backupUri, countLines, linesCell, whenCell, sortNotes, previewLines };

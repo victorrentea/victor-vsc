@@ -5,7 +5,7 @@ const Module = require('module');
 // open-notes.js cere `vscode` doar pentru view; partea pură nu-l atinge.
 const load = Module._load;
 Module._load = (req, ...rest) => (req === 'vscode' ? {} : load(req, ...rest));
-const { backupUri, countLines, linesCell, whenCell, sortNotes } = require('../open-notes');
+const { backupUri, countLines, linesCell, whenCell, sortNotes, previewLines } = require('../open-notes');
 Module._load = load;
 
 test('uri-ul din primul rând al unui backup hot exit', () => {
@@ -38,4 +38,11 @@ test('cele mai recente sus; fără dată la coadă, cel mai mare Untitled-NNN î
     { label: 'Untitled-12', mtime: null }, { label: 'gol.txt', mtime: null },
   ]);
   assert.deepStrictEqual(r.map((n) => n.label), ['c.txt', 'b.txt', 'Untitled-12', 'Untitled-7', 'gol.txt']);
+});
+
+test('previzualizarea: fără golurile de la început și de la coadă, rânduri lungi tăiate', () => {
+  assert.deepStrictEqual(previewLines('\n\n  titlu  \n\tx\n\n'), ['  titlu', '  x']);
+  assert.deepStrictEqual(previewLines(''), []);
+  assert.strictEqual(previewLines(Array.from({ length: 30 }, (_, i) => 'r' + i).join('\n')).length, 12);
+  assert.strictEqual(previewLines('a'.repeat(500))[0].length, 160);
 });
