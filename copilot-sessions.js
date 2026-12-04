@@ -52,18 +52,12 @@ async function refresh(context) {
   }
 }
 
-function show(context) {
-  if (panel) {
-    panel.reveal(vscode.ViewColumn.Active);
-    refresh(context);
-    return;
-  }
-  panel = vscode.window.createWebviewPanel('victor-vsc.copilotSessions', 'Copilot Sessions',
-    vscode.ViewColumn.Active, {
-      enableScripts: true,
-      retainContextWhenHidden: true,
-      localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media', 'copilot-sessions')],
-    });
+function wire(context, p) {
+  panel = p;
+  panel.webview.options = {
+    enableScripts: true,
+    localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media', 'copilot-sessions')],
+  };
   panel.webview.html = html(panel.webview, context.extensionUri);
   panel.webview.onDidReceiveMessage((msg) => {
     if (msg?.type === 'ready' || msg?.type === 'refresh') refresh(context);
@@ -71,9 +65,24 @@ function show(context) {
   panel.onDidDispose(() => { panel = null; }, null, context.subscriptions);
 }
 
+function show(context) {
+  if (panel) {
+    panel.reveal(vscode.ViewColumn.Active);
+    refresh(context);
+    return;
+  }
+  wire(context, vscode.window.createWebviewPanel('victor-vsc.copilotSessions', 'Copilot Sessions',
+    vscode.ViewColumn.Active, { retainContextWhenHidden: true }));
+}
+
 function register(context) {
   context.subscriptions.push(
-    vscode.commands.registerCommand('victor-vsc.copilotSessions', () => show(context)));
+    vscode.commands.registerCommand('victor-vsc.copilotSessions', () => show(context)),
+    // The tab survives Reload Window: VS Code hands the old panel back here, we redraw it
+    // (the range and sort come back from the webview's own state) and reload the data.
+    vscode.window.registerWebviewPanelSerializer('victor-vsc.copilotSessions', {
+      async deserializeWebviewPanel(p) { wire(context, p); },
+    }));
 }
 
 module.exports = { register };

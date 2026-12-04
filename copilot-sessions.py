@@ -46,8 +46,20 @@ CLIENTS = {
 
 
 def ro(path):
-    # Read-only URI: the CLI and VS Code may be writing to these databases right now.
-    return sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
+    """A connection we only ever SELECT through.
+
+    Read-only URI first: the CLI and VS Code may be writing to these databases right now. But
+    macOS's own SQLite (3.51, the one /usr/bin/python3 links, i.e. what the extension runs) fails
+    `mode=ro` on these WAL databases with "unable to open database file" — Homebrew's 3.54 opens
+    them fine. Then a plain connection: it reads the WAL too, and we never write through it.
+    (`immutable=1` would open, but it ignores the WAL, so the last hours of sessions vanish.)
+    """
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
+        con.execute("SELECT 1 FROM sqlite_master LIMIT 1")
+        return con
+    except sqlite3.OperationalError:
+        return sqlite3.connect(path, timeout=2)
 
 
 def workspace_yaml(sid):
