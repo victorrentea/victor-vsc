@@ -10,6 +10,11 @@ const foldWave = require('./fold-wave');
 // `zenMode.*` din package.json (status bar, numere de linie, cu taburi),
 // deci modul ăsta e separat.
 //
+// Activity bar-ul îl ascunde DOAR modul ăsta: `zenMode.hideActivityBar: false`.
+// Mac-ul rulează F1–F12 ca taste de funcție standard, deci tasta de volum mai tare
+// e F12 = Zen; fereastra intra în Zen fără ca Victor să știe, iar bara din stânga
+// dispărea „din senin" cu taburile și status bar-ul încă pe ecran (4 dec 2026).
+//
 // Setările de mai jos se scriu în stratul de configurare MEMORY al ferestrei:
 // e per fereastră, bate setările utilizatorului și nu ajunge pe disc. API-ul de
 // extensii nu-l expune (doar Global/Workspace/WorkspaceFolder), așa că
