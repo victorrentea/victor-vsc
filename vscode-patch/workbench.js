@@ -224,6 +224,61 @@ const VICTOR_WATCH = false;   // apply.sh --watch pune true, pentru iterat pe CS
     label.after(box);
   }
 
+  // Tooltip-ul de hover al listei „Open Files" (open-notes.js), desenat AICI, în dreapta
+  // sidebar-ului, peste editor: un webview nu poate ieși din cutia lui, iar desenat sub rând
+  // acoperea celelalte notițe. Webview-ul spune extensiei ce rând e sub mouse; noi aflăm prin
+  // long-poll pe `victor-vsc.nextNoteTip` (puntea `__vicCommands`, apply.sh 3k). `top`/`bottom`
+  // sunt în coordonatele webview-ului, deci le adunăm la cutia panoului „Open Files".
+  let noteTipLoop = false;
+  function notesPaneBox() {
+    const panes = [...document.querySelectorAll('.part.sidebar .pane')];
+    const pane = panes.find((p) => /open files/i.test(p.querySelector('.pane-header')?.textContent || ''))
+      || (panes.length === 1 ? panes[0] : null);
+    const el = pane?.querySelector('.pane-body') || pane || document.querySelector('.part.sidebar .content');
+    return el?.getBoundingClientRect();
+  }
+  function renderNoteTip(t) {
+    let tip = document.querySelector('.victor-note-tip');
+    if (!t) { tip?.classList.remove('visible'); return; }
+    const sidebar = document.querySelector('.part.sidebar')?.getBoundingClientRect();
+    const pane = notesPaneBox();
+    if (!sidebar || !pane) return;
+    if (!tip) { tip = document.createElement('div'); tip.className = 'victor-note-tip'; document.body.append(tip); }
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = t.meta || '';
+    const pre = document.createElement('pre');
+    for (const l of t.head || []) { const d = document.createElement('div'); d.textContent = l || ' '; pre.append(d); }
+    if (!(t.head || []).length) { const d = document.createElement('div'); d.className = 'none'; d.textContent = '(gol)'; pre.append(d); }
+    tip.replaceChildren(meta, pre);
+    tip.style.left = (sidebar.right + 6) + 'px';
+    tip.style.maxWidth = Math.min(760, Math.max(200, window.innerWidth - sidebar.right - 20)) + 'px';
+    const h = tip.offsetHeight;
+    // Prima linie a tooltip-ului în dreptul rândului; urcă doar cât să nu iasă din fereastră.
+    tip.style.top = Math.max(8, Math.min(pane.top + t.top - 6, window.innerHeight - 8 - h)) + 'px';
+    tip.classList.add('visible');
+  }
+  async function noteTipPoll() {
+    let seq = -1;
+    while (hasStatusItem('notesfilter')) {
+      try {
+        const r = await globalThis.__vicCommands.executeCommand('victor-vsc.nextNoteTip', seq);
+        if (!r || typeof r.seq !== 'number') throw new Error('no tip');
+        if (r.seq !== seq) { seq = r.seq; renderNoteTip(r.tip); }
+      } catch {
+        renderNoteTip(null);
+        await new Promise((res) => setTimeout(res, 2000)); // extension host-ul repornește
+      }
+    }
+    renderNoteTip(null);
+    noteTipLoop = false;
+  }
+  function ensureNoteTips() {
+    if (noteTipLoop || !globalThis.__vicCommands || !hasStatusItem('notesfilter')) return;
+    noteTipLoop = true;
+    noteTipPoll();
+  }
+
   // Collapse All / Expand All lângă semafoare, doar în Vic Presentation: pentru
   // notițele indentate (titlu → puncte → sub-puncte). Comenzile le rulează
   // intrările de status bar din presentation.js (`editor.foldAll` /
@@ -1120,6 +1175,7 @@ const VICTOR_WATCH = false;   // apply.sh --watch pune true, pentru iterat pe CS
       ensureToolsButton();
       ensureNotesBox();
       ensureNotesFilter();
+      ensureNoteTips();
       ensureFoldButtons();
       ensureUpdateWithAi();
       installPanelSidebarSync();

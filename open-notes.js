@@ -8,7 +8,8 @@
 // Aici: un view (webview, ca să aibă coloane) în containerul Explorer, vizibil doar cu `workbenchState == empty`, cu toate
 // taburile text din fereastră, cel mai recent modificat sus, pe coloane: dată (azi: ora) | nume |
 // lungime (bare verticale desenate, aliniate la dreapta, ca o bară de progres, câte una la 100 de linii, max 3; cifra exactă doar în tooltip). Click = tab-ul în față.
-// Hover pe un rând (150 ms) = tooltip propriu cu primele ~12 rânduri ale notiței (din document, backup sau disc). Panoul nativ „No Folder Opened"
+// Hover pe un rând (150 ms) = tooltip propriu cu primele ~12 rânduri ale notiței (din document, backup sau disc), desenat de
+// vscode-patch/workbench.js în dreapta sidebar-ului, ca să nu acopere celelalte notițe. Panoul nativ „No Folder Opened"
 // se ascunde la activare (`.removeView`; click-dreapta pe antet îl aduce înapoi).
 //
 // „Ultima modificare" = maximul dintre:
@@ -197,44 +198,29 @@ function html(webview) {
   td.name.untitled { font-style: italic; }
   td.empty { padding: 4px 12px; color: var(--vscode-descriptionForeground); font-style: italic; }
   td.lines { text-align: right; padding-right: 12px; line-height: 0; }
-  /* Tooltip-ul propriu (nu \`title\`: apare târziu, nu se poate stiliza, iar textul notiței vrea font monospace). */
-  #tip { position: fixed; z-index: 10; pointer-events: none; left: 8px; max-width: calc(100vw - 16px); box-sizing: border-box;
-    background: rgba(20, 20, 22, 0.96); color: #fff; border-radius: 6px; padding: 6px 9px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-    opacity: 0; transform: translateY(4px); transition: opacity 120ms ease, transform 120ms ease; }
-  #tip.visible { opacity: 1; transform: translateY(0); }
-  #tip .meta { font-size: 11px; color: rgba(255, 255, 255, 0.6); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #tip pre { margin: 0; font-family: var(--vscode-editor-font-family); font-size: 11px; line-height: 1.35; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
-  #tip pre div { overflow: hidden; text-overflow: ellipsis; }
-  #tip .none { font-style: italic; color: rgba(255, 255, 255, 0.6); }
   td.lines i { display: inline-block; width: 4px; height: 11px; margin-left: 2px; border-radius: 1px; background: var(--vscode-descriptionForeground); vertical-align: middle; }
-</style></head><body><table><tbody id="rows"></tbody></table><div id="tip"></div>
+</style></head><body><table><tbody id="rows"></tbody></table>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
   const rows = document.getElementById('rows');
   const cell = (cls, text) => { const td = document.createElement('td'); td.className = cls; td.textContent = text; return td; };
-  // Tooltip: unul singur, poziționat la fiecare afișare sub rând (sau deasupra, dacă nu încape).
-  const tip = document.getElementById('tip');
-  let tipTimer = null, tipRow = null;
-  const hideTip = () => { clearTimeout(tipTimer); tipRow = null; tip.classList.remove('visible'); };
+  // Tooltip: îl desenează workbench.js (vscode-patch), în DREAPTA sidebar-ului, peste editor —
+  // un webview nu poate desena în afara lui, iar sub rând acoperea celelalte notițe.
+  // Aici doar spunem extensiei ce notiță e sub mouse și la ce înălțime e rândul.
+  let tipTimer = null, tipRow = null, tipShown = false;
+  const hideTip = () => {
+    clearTimeout(tipTimer); tipRow = null;
+    if (tipShown) { tipShown = false; vscode.postMessage({ type: 'tip', key: null }); }
+  };
   const showTip = (tr) => {
-    const n = tr._note;
-    const meta = document.createElement('div');
-    meta.className = 'meta';
-    meta.textContent = n.meta;
-    const pre = document.createElement('pre');
-    for (const l of n.head) { const d = document.createElement('div'); d.textContent = l || ' '; pre.append(d); }
-    if (!n.head.length) { const d = document.createElement('div'); d.className = 'none'; d.textContent = '(gol)'; pre.append(d); }
-    tip.replaceChildren(meta, pre);
     const r = tr.getBoundingClientRect();
-    const h = tip.offsetHeight;
-    const below = r.bottom + 4;
-    tip.style.top = (below + h <= window.innerHeight - 8 || r.top - 4 - h < 8 ? Math.min(below, Math.max(8, window.innerHeight - 8 - h)) : r.top - 4 - h) + 'px';
-    tip.classList.add('visible');
+    tipShown = true;
+    vscode.postMessage({ type: 'tip', key: tr._note.key, top: r.top, bottom: r.bottom });
   };
   rows.addEventListener('mouseover', (e) => {
     const tr = e.target.closest('tr');
     if (!tr || !tr._note || tr === tipRow) return;
-    hideTip();
+    clearTimeout(tipTimer); // tooltip-ul rândului vechi rămâne până apare cel nou: fără pâlpâit
     tipRow = tr;
     tipTimer = setTimeout(() => { if (tipRow === tr) showTip(tr); }, 150);
   });
@@ -245,8 +231,9 @@ function html(webview) {
   window.addEventListener('message', ({ data }) => {
     if (data.type !== 'notes') return;
     const hovered = tipRow && tipRow._note && tipRow._note.key;
-    hideTip();
+    clearTimeout(tipTimer); tipRow = null;
     if (data.filtering && !data.notes.length) {
+      hideTip();
       const tr = document.createElement('tr');
       tr.append(cell('empty', 'No open file matches'));
       rows.replaceChildren(tr);
@@ -264,7 +251,7 @@ function html(webview) {
     }));
     // Lista se redesenează (o editare, minutul care trece): tooltip-ul rândului de sub mouse rămâne.
     const again = hovered && [...rows.children].find((tr) => tr._note && tr._note.key === hovered);
-    if (again && again.matches(':hover')) { tipRow = again; showTip(again); }
+    if (again && again.matches(':hover')) { tipRow = again; showTip(again); } else hideTip();
   });
   vscode.postMessage({ type: 'ready' });
 </script></body></html>`;
@@ -298,7 +285,23 @@ function register(context) {
   let view = null;
   let uris = new Map();
   let filter = '';
+  let notesByKey = new Map();
   let pushing = 0;
+
+  // Tooltip-ul de hover, pentru workbench.js: long-poll pe puntea `__vicCommands` (apply.sh 3k).
+  // `victor-vsc.nextNoteTip(seq)` răspunde imediat dacă starea s-a schimbat de la `seq`,
+  // altfel la următoarea schimbare (sau după 25 s, ca o cerere să nu atârne la nesfârșit).
+  let tipSeq = 0, tipState = null, tipWaiters = [];
+  const setTip = (t) => { tipState = t; tipSeq++; for (const w of tipWaiters.splice(0)) w(); };
+  context.subscriptions.push(vscode.commands.registerCommand('victor-vsc.nextNoteTip', (seq) => {
+    const now = () => ({ seq: tipSeq, tip: tipState });
+    if (seq !== tipSeq) return now();
+    return new Promise((resolve) => {
+      const done = () => { clearTimeout(t); resolve(now()); };
+      const t = setTimeout(() => { tipWaiters = tipWaiters.filter((w) => w !== done); resolve(now()); }, 25000);
+      tipWaiters.push(done);
+    });
+  }));
   const push = async () => {
     if (!view || !view.visible || !isEmptyWindow()) return;
     const run = ++pushing;
@@ -311,18 +314,15 @@ function register(context) {
       notes = notes.filter((_, i) => keep[i]);
     }
     uris = new Map(notes.map((n) => [n.key, n.uri]));
-    view.webview.postMessage({
-      type: 'notes',
-      filtering: !!filter.trim(),
-      active: activeKey(),
-      notes: notes.map((n) => {
+    const rows = notes.map((n) => {
         const when = whenCell(n.mtime, now);
         const meta = [n.uri.scheme === 'file' ? n.uri.fsPath : n.label,
           n.mtime ? new Date(n.mtime).toLocaleString('ro-RO') : null,
           n.lines == null ? null : `${n.lines} linii`].filter(Boolean).join(' · ');
         return { key: n.key, label: n.label, untitled: n.uri.scheme === 'untitled', when, today: /^\d\d:\d\d$/.test(when), lines: linesCell(n.lines), meta, head: n.head };
-      }),
-    });
+      });
+    notesByKey = new Map(rows.map((n) => [n.key, n]));
+    view.webview.postMessage({ type: 'notes', filtering: !!filter.trim(), active: activeKey(), notes: rows });
   };
 
   let timer = null;
@@ -345,11 +345,14 @@ function register(context) {
       webviewView.webview.html = html(webviewView.webview);
       webviewView.webview.onDidReceiveMessage((msg) => {
         if (msg.type === 'ready') push();
-        else if (msg.type === 'open' && uris.has(msg.key)) {
+        else if (msg.type === 'tip') {
+          const n = msg.key && notesByKey.get(msg.key);
+          setTip(n ? { meta: n.meta, head: n.head, top: msg.top, bottom: msg.bottom } : null);
+        } else if (msg.type === 'open' && uris.has(msg.key)) {
           vscode.commands.executeCommand('vscode.open', uris.get(msg.key), { preview: false });
         }
       });
-      webviewView.onDidChangeVisibility(() => refreshSoon(0));
+      webviewView.onDidChangeVisibility(() => { if (!webviewView.visible) setTip(null); refreshSoon(0); });
       webviewView.onDidDispose(() => { if (view === webviewView) view = null; });
     },
   }));

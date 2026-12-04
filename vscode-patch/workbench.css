@@ -777,3 +777,17 @@
   background-color: #fff !important;
   background-image: none !important;
 }
+
+/* Tooltip-ul listei „Open Files" (open-notes.js + workbench.js ensureNoteTips): în dreapta
+   sidebar-ului, peste editor, ca să nu acopere celelalte notițe. */
+.victor-note-tip { position: fixed; z-index: 2600; pointer-events: none; box-sizing: border-box;
+  background: rgba(20, 20, 22, 0.96); color: #fff; border-radius: 6px; padding: 6px 9px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); opacity: 0; transform: translateX(-4px);
+  transition: opacity 120ms ease, transform 120ms ease; }
+.victor-note-tip.visible { opacity: 1; transform: translateX(0); }
+.victor-note-tip .meta { font-size: 11px; color: rgba(255, 255, 255, 0.6); margin-bottom: 4px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.victor-note-tip pre { margin: 0; font-family: var(--vscode-editor-font-family); font-size: 11px;
+  line-height: 1.35; white-space: pre; overflow: hidden; }
+.victor-note-tip pre div { overflow: hidden; text-overflow: ellipsis; }
+.victor-note-tip .none { font-style: italic; color: rgba(255, 255, 255, 0.6); }
