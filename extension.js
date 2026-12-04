@@ -24,6 +24,7 @@ const noteSearch = require('./note-search');
 const openNotes = require('./open-notes');
 const watermark = require('./watermark');
 const copilotSessions = require('./copilot-sessions');
+const chatZoom = require('./chat-zoom');
 
 const SEP = '  ›  ';
 
@@ -415,6 +416,8 @@ function activate(context) {
   watermark.register(context);
   // 💸 Chat ⋯ › „Show Sessions & Costs": toate sesiunile Copilot de pe Mac, cu folder, oră, titlu și cost. Vezi copilot-sessions.js.
   copilotSessions.register(context);
+  // ⌘+rotița peste Copilot Chat: zoom doar pe textul din chat. Vezi chat-zoom.js.
+  chatZoom.register(context);
 
   // „Update with AI", în stânga butonului albastru de update: pornește update-ul
   // VS Code-ului și lasă un marker după care, la repornire, reaplică singur

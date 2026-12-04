@@ -1159,6 +1159,30 @@ const VICTOR_WATCH = false;   // apply.sh --watch pune true, pentru iterat pe CS
     if (pressStatusItem(now ? 'termin' : 'termout')) inTerminal = now;
   }, true);
 
+  // ⌘+rotița peste Copilot Chat: mărește / micșorează doar textul din chat (chat-zoom.js
+  // mută `chat.fontSize`), ca `editor.mouseWheelZoom` în editor. Rotița în sus = mai mare.
+  // Pe puntea `__vicCommands` (apply.sh 3k), deschisă de chat-zoom.js în orice fereastră.
+  // Un mouse dă un eveniment pe crestătură, un trackpad zeci de delte mici: primul
+  // eveniment după o pauză face un pas imediat, apoi pașii vin la fiecare 40px adunați.
+  let chatWheelAcc = 0;
+  let chatWheelAt = 0;
+  window.addEventListener('wheel', (e) => {
+    if (!e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!e.target?.closest?.('.interactive-session')) return;
+    const commands = globalThis.__vicCommands;
+    if (!commands) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const now = Date.now();
+    const fresh = now - chatWheelAt > 250;
+    chatWheelAt = now;
+    chatWheelAcc = fresh ? e.deltaY : chatWheelAcc + e.deltaY;
+    if (!e.deltaY || (!fresh && Math.abs(chatWheelAcc) < 40)) return;
+    const dir = chatWheelAcc < 0 ? 1 : -1;
+    chatWheelAcc = 0;
+    commands.executeCommand('victor-vsc.chatZoom', dir).catch(() => {});
+  }, { capture: true, passive: false });
+
   // NU pune aici un MutationObserver pe document: workbench-ul mută DOM-ul de mii
   // de ori pe secundă când merg terminalele, iar callback-ul îneacă UI-ul.
   // Un tick la 2s e destul — title bar-ul nu se reconstruiește mai des de-atât.
