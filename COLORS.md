@@ -19,6 +19,15 @@ Pe dark asta înseamnă: tool windows `#2B2D30` **doar** pe titluri, headere de
 secțiune și status bar; arborele Explorer, panoul de jos și terminalul stau pe
 `#1E1F22`, aceeași culoare cu editorul. Bordurile: `#393B40`.
 
+## Potrivirea curentă din Find: ramă, nu cutie (tema dark)
+
+Islands Dark desenează potrivirea curentă ca o cutie opacă `#2B2D30`. Extensia de tokeni
+(`gpt-token-counter-live`) colorează selecția în dungi deschise (`#B8D4FF` / `#FFE0A6`) cu
+text închis `#1F1F1F` — iar potrivirea curentă e chiar selecția. Cutia opacă acoperea dunga
+și rămânea text aproape negru pe gri închis: ilizibil. Acum `editor.findMatchBackground` e
+transparent și potrivirea are doar o ramă portocalie (`#F0A030`, în familia portocaliului
+celorlalte potriviri): dedesubt se vede dunga de token sau selecția albastră, după caz.
+
 ## Activity bar
 
 Măsurat din stripul IntelliJ: butonul selectat e un pătrat plin `#D9D9DB`
