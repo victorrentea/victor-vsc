@@ -1,0 +1,8 @@
+{
+  "onEnterRules": [
+    {
+      "beforeText": "^[ \\t]*-[ \\t]+",
+      "action": { "indent": "none", "appendText": "- " }
+    }
+  ]
+}
