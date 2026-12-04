@@ -37,6 +37,7 @@ const vscode = require('vscode');
 const { openDiff } = require('./diff');
 const { openReviewed, markEdited } = require('./review-open');
 const rangeFocus = require('./range-focus');
+const notesAppend = require('./notes-append');
 const commentFocus = require('./comment-focus');
 
 /** Where the relay looks for us. Fixed, and deliberately not under the relay's
@@ -584,6 +585,28 @@ function handle(req, res) {
         root: String(parsed.root || ''), branch: String(parsed.branch || ''),
       });
       send(res, result.ok ? 200 : result.error === 'bad-request' ? 400 : 409, result);
+    });
+    return;
+  }
+
+  // A `- 🤖` / `- 📋` line from Victor Mac for the session notes, inserted into the open
+  // document and saved, instead of appended on disk under an editor with unsaved words
+  // (notes-append.js). 404 = the file is not open in this window: try the next one.
+  if (req.method === 'POST' && (url.pathname === '/notes-append' || url.pathname === '/notes-unappend')) {
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 1_000_000) req.destroy(); });
+    req.on('end', async () => {
+      let parsed;
+      try { parsed = JSON.parse(body || '{}'); } catch (_) {
+        return send(res, 400, { ok: false, error: 'expected JSON' });
+      }
+      try {
+        const run = url.pathname === '/notes-append' ? notesAppend.append : notesAppend.unappend;
+        const { code, body: out } = await run(vscode, parsed);
+        send(res, code, out);
+      } catch (e) {
+        send(res, 500, { ok: false, error: e.message });
+      }
     });
     return;
   }
