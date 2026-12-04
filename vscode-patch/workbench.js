@@ -244,13 +244,18 @@ const VICTOR_WATCH = false;   // apply.sh --watch pune true, pentru iterat pe CS
     const pane = notesPaneBox();
     if (!sidebar || !pane) return;
     if (!tip) { tip = document.createElement('div'); tip.className = 'victor-note-tip'; document.body.append(tip); }
-    const meta = document.createElement('div');
-    meta.className = 'meta';
-    meta.textContent = t.meta || '';
+    // Fontul editorului (familia; mărimea plafonată, ca în prezentare să nu crească odată cu zoom-ul).
+    const lines = document.querySelector('.part.editor .monaco-editor .view-lines');
+    if (lines) {
+      const cs = getComputedStyle(lines);
+      tip.style.fontFamily = cs.fontFamily;
+      tip.style.fontSize = Math.min(parseFloat(cs.fontSize) || 13, 13) + 'px';
+    }
     const pre = document.createElement('pre');
-    for (const l of t.head || []) { const d = document.createElement('div'); d.textContent = l || ' '; pre.append(d); }
-    if (!(t.head || []).length) { const d = document.createElement('div'); d.className = 'none'; d.textContent = '(gol)'; pre.append(d); }
-    tip.replaceChildren(meta, pre);
+    const rowsOf = t.count != null ? [t.count + (t.count === 1 ? ' line' : ' lines')] : (t.head || []);
+    for (const l of rowsOf) { const d = document.createElement('div'); d.textContent = l || ' '; pre.append(d); }
+    if (!rowsOf.length) { const d = document.createElement('div'); d.className = 'none'; d.textContent = '(empty)'; pre.append(d); }
+    tip.replaceChildren(pre);
     tip.style.left = (sidebar.right + 6) + 'px';
     tip.style.maxWidth = Math.min(760, Math.max(200, window.innerWidth - sidebar.right - 20)) + 'px';
     const h = tip.offsetHeight;

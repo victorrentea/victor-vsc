@@ -207,21 +207,23 @@ function html(webview) {
   // Tooltip: îl desenează workbench.js (vscode-patch), în DREAPTA sidebar-ului, peste editor —
   // un webview nu poate desena în afara lui, iar sub rând acoperea celelalte notițe.
   // Aici doar spunem extensiei ce notiță e sub mouse și la ce înălțime e rândul.
-  let tipTimer = null, tipRow = null, tipShown = false;
+  // Peste barele de linii, tooltip-ul arată doar numărul de linii; în rest, conținutul notiței.
+  let tipTimer = null, tipRow = null, tipPart = null, tipShown = false;
   const hideTip = () => {
-    clearTimeout(tipTimer); tipRow = null;
+    clearTimeout(tipTimer); tipRow = null; tipPart = null;
     if (tipShown) { tipShown = false; vscode.postMessage({ type: 'tip', key: null }); }
   };
   const showTip = (tr) => {
     const r = tr.getBoundingClientRect();
     tipShown = true;
-    vscode.postMessage({ type: 'tip', key: tr._note.key, top: r.top, bottom: r.bottom });
+    vscode.postMessage({ type: 'tip', key: tr._note.key, part: tipPart, top: r.top, bottom: r.bottom });
   };
   rows.addEventListener('mouseover', (e) => {
     const tr = e.target.closest('tr');
-    if (!tr || !tr._note || tr === tipRow) return;
+    const part = e.target.closest('td.lines') ? 'lines' : 'text';
+    if (!tr || !tr._note || (tr === tipRow && part === tipPart)) return;
     clearTimeout(tipTimer); // tooltip-ul rândului vechi rămâne până apare cel nou: fără pâlpâit
-    tipRow = tr;
+    tipRow = tr; tipPart = part;
     tipTimer = setTimeout(() => { if (tipRow === tr) showTip(tr); }, 150);
   });
   rows.addEventListener('mouseleave', hideTip);
@@ -231,6 +233,7 @@ function html(webview) {
   window.addEventListener('message', ({ data }) => {
     if (data.type !== 'notes') return;
     const hovered = tipRow && tipRow._note && tipRow._note.key;
+    const hoveredPart = tipPart;
     clearTimeout(tipTimer); tipRow = null;
     if (data.filtering && !data.notes.length) {
       hideTip();
@@ -251,7 +254,7 @@ function html(webview) {
     }));
     // Lista se redesenează (o editare, minutul care trece): tooltip-ul rândului de sub mouse rămâne.
     const again = hovered && [...rows.children].find((tr) => tr._note && tr._note.key === hovered);
-    if (again && again.matches(':hover')) { tipRow = again; showTip(again); } else hideTip();
+    if (again && again.matches(':hover')) { tipRow = again; tipPart = hoveredPart; showTip(again); } else hideTip();
   });
   vscode.postMessage({ type: 'ready' });
 </script></body></html>`;
@@ -316,10 +319,7 @@ function register(context) {
     uris = new Map(notes.map((n) => [n.key, n.uri]));
     const rows = notes.map((n) => {
         const when = whenCell(n.mtime, now);
-        const meta = [n.uri.scheme === 'file' ? n.uri.fsPath : n.label,
-          n.mtime ? new Date(n.mtime).toLocaleString('ro-RO') : null,
-          n.lines == null ? null : `${n.lines} linii`].filter(Boolean).join(' · ');
-        return { key: n.key, label: n.label, untitled: n.uri.scheme === 'untitled', when, today: /^\d\d:\d\d$/.test(when), lines: linesCell(n.lines), meta, head: n.head };
+        return { key: n.key, label: n.label, untitled: n.uri.scheme === 'untitled', when, today: /^\d\d:\d\d$/.test(when), lines: linesCell(n.lines), count: n.lines, head: n.head };
       });
     notesByKey = new Map(rows.map((n) => [n.key, n]));
     view.webview.postMessage({ type: 'notes', filtering: !!filter.trim(), active: activeKey(), notes: rows });
@@ -347,7 +347,9 @@ function register(context) {
         if (msg.type === 'ready') push();
         else if (msg.type === 'tip') {
           const n = msg.key && notesByKey.get(msg.key);
-          setTip(n ? { meta: n.meta, head: n.head, top: msg.top, bottom: msg.bottom } : null);
+          setTip(!n ? null : msg.part === 'lines'
+            ? { count: n.count, top: msg.top, bottom: msg.bottom }
+            : { head: n.head, top: msg.top, bottom: msg.bottom });
         } else if (msg.type === 'open' && uris.has(msg.key)) {
           vscode.commands.executeCommand('vscode.open', uris.get(msg.key), { preview: false });
         }
