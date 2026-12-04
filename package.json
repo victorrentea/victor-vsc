@@ -3,7 +3,7 @@
   "publisher": "victorrentea",
   "displayName": "Victor VSC",
   "description": "IntelliJ-flavoured VS Code: expui icon theme, IntelliJ New UI colours, status-bar breadcrumb + problems + tools button, Markdown preview zoom, and a Claude terminal profile",
-  "version": "0.0.237",
+  "version": "0.0.238",
   "engines": {
     "vscode": "^1.70.0"
   },
@@ -513,6 +513,11 @@
         "icon": "$(sparkle)"
       },
       {
+        "command": "victor-vsc.copilotSessions",
+        "title": "Show Sessions & Costs",
+        "category": "Copilot"
+      },
+      {
         "command": "victor-vsc.selectOpenedFile",
         "title": "Select Opened File",
         "category": "victor-vsc",
@@ -627,6 +632,11 @@
         }
       ],
       "view/title": [
+        {
+          "command": "victor-vsc.copilotSessions",
+          "group": "4_logs@9",
+          "when": "view == workbench.panel.chat.view.copilot"
+        },
         {
           "command": "victor-vsc.selectOpenedFile",
           "group": "navigation@0",

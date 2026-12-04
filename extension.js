@@ -23,6 +23,7 @@ const windowCycle = require('./window-cycle');
 const noteSearch = require('./note-search');
 const openNotes = require('./open-notes');
 const watermark = require('./watermark');
+const copilotSessions = require('./copilot-sessions');
 
 const SEP = '  ›  ';
 
@@ -412,6 +413,8 @@ function activate(context) {
   openNotes.register(context);
   // Editorul gol: folderul ferestrei + „Open another folder" în locul shortcut-urilor. Vezi watermark.js.
   watermark.register(context);
+  // 💸 Chat ⋯ › „Show Sessions & Costs": toate sesiunile Copilot de pe Mac, cu folder, oră, titlu și cost. Vezi copilot-sessions.js.
+  copilotSessions.register(context);
 
   // „Update with AI", în stânga butonului albastru de update: pornește update-ul
   // VS Code-ului și lasă un marker după care, la repornire, reaplică singur
