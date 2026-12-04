@@ -124,6 +124,87 @@ def project_root(cwd, git_root):
     return _ROOTS[cwd]
 
 
+# --- cache misses -------------------------------------------------------------
+# Every call re-sends the whole conversation. While the provider still holds it in its prompt
+# cache, that prefix is billed as a cache READ (Opus 5.5: $0.50/M); once it has expired it is
+# billed again as a cache WRITE ($6.25/M) or plain input — 10x more for the same tokens.
+# Claude keeps the cache 5 minutes, so a coffee break, or a tool / approval prompt that takes
+# longer than that, makes the next call pay for the whole context again.
+#
+# A miss: within one stream (a session's main agent, or one sub-agent), a call that reads from
+# cache less than half of what the previous call sent, when that was at least MISS_MIN_TOKENS.
+# What it cost = the tokens that should have been read × (the rate they were billed at − the
+# cache-read rate), with the call's own per-token rates from `token_details_json`.
+MISS_MIN_TOKENS = 5000
+CACHE_TTL_SEC = 300
+
+
+def call_rates(details_json):
+    """Nano-AIC per token, by token type, as this call was actually billed."""
+    rates = {}
+    try:
+        for d in json.loads(details_json or "[]"):
+            if d.get("batchSize"):
+                rates[d["tokenType"]] = d["costPerBatch"] / d["batchSize"]
+    except (ValueError, TypeError, KeyError):
+        pass
+    return rates
+
+
+def epoch_ms(iso):
+    import datetime as dt
+    try:
+        return dt.datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp() * 1000
+    except (AttributeError, ValueError):
+        return None
+
+
+def miss_cause(initiator, gap_sec, model, prev_model):
+    if model != prev_model:
+        return "switch"            # another model has no cache of this conversation
+    if gap_sec >= CACHE_TTL_SEC:
+        # The user wrote the next prompt after the cache expired, or the agent itself sat
+        # waiting (a long tool, a permission prompt nobody answered) before its next call.
+        return "pause" if initiator == "user" else "wait"
+    return "other"                 # the prefix changed: compaction, new instructions, a reset
+
+
+def find_misses(calls):
+    """calls: one session's usage rows, oldest first -> list of misses."""
+    prev, out = {}, []
+    for c in calls:
+        stream = c["agent_id"] or ""
+        p = prev.get(stream)
+        prev[stream] = c
+        if not p or (p["input_tokens"] or 0) < MISS_MIN_TOKENS:
+            continue
+        expected = min(p["input_tokens"] or 0, c["input_tokens"] or 0)
+        read = c["cache_read_tokens"] or 0
+        if read >= 0.5 * (p["input_tokens"] or 0):
+            continue
+        missed = max(0, expected - read)
+        if not missed:
+            continue
+        rates = call_rates(c["token_details_json"])
+        r_read = rates.get("cache_read", 0)
+        written = c["cache_write_tokens"] or 0
+        lost = (min(missed, written) * (rates.get("cache_write", rates.get("input", 0)) - r_read)
+                + max(0, missed - written) * (rates.get("input", 0) - r_read))
+        end_prev, end_this = epoch_ms(p["created_at"]), epoch_ms(c["created_at"])
+        gap = ((end_this - (c["duration_ms"] or 0)) - end_prev) / 1000 if end_prev and end_this else 0
+        out.append({
+            "at": c["created_at"],
+            "gapSec": max(0, round(gap)),
+            "cause": miss_cause(c["initiator"], gap, c["model"], p["model"]),
+            "model": c["model"],
+            "prevModel": p["model"],
+            "tokens": missed,
+            "subAgent": bool(stream),
+            "usd": round(max(0, lost) / NANO_PER_CREDIT * USD_PER_CREDIT, 4),
+        })
+    return out
+
+
 def one_line(text, limit=120):
     text = re.sub(r"\s+", " ", text or "").strip()
     return text if len(text) <= limit else text[: limit - 1] + "…"
@@ -153,6 +234,12 @@ def load():
             if (r["user_message"] or "").strip():
                 turns[r["session_id"]] = turns.get(r["session_id"], 0) + 1
                 first_prompt.setdefault(r["session_id"], r["user_message"])
+        calls = {}
+        for r in con.execute("""
+            SELECT session_id, agent_id, model, input_tokens, cache_read_tokens, cache_write_tokens,
+                   created_at, duration_ms, initiator, token_details_json
+            FROM assistant_usage_events ORDER BY session_id, created_at, id"""):
+            calls.setdefault(r["session_id"], []).append(r)
         rows = con.execute("SELECT id, cwd, repository, branch, summary, created_at, updated_at "
                            "FROM sessions").fetchall()
     finally:
@@ -173,6 +260,7 @@ def load():
         cwd = s["cwd"] or ""
         root = project_root(cwd, ws.get("git_root"))
         credits = (u["nano"] if u else 0) / NANO_PER_CREDIT
+        misses = find_misses(calls.get(sid, []))
         sessions.append({
             "id": sid,
             "title": one_line(title),
@@ -192,6 +280,8 @@ def load():
             "partial": bool(u and u["unpriced"]),
             "priced": bool(u),
             "turns": turns.get(sid, 0),
+            "misses": misses,
+            "missUsd": round(sum(m["usd"] for m in misses), 4),
             "models": {m: round(v, 3) for m, v in sorted(models.get(sid, {}).items(),
                                                           key=lambda kv: -kv[1])},
         })
@@ -200,4 +290,4 @@ def load():
 
 
 if __name__ == "__main__":
-    json.dump({"usdPerCredit": USD_PER_CREDIT, "sessions": load()}, sys.stdout, ensure_ascii=False)
+    json.dump({"usdPerCredit": USD_PER_CREDIT, "cacheTtlSec": CACHE_TTL_SEC, "sessions": load()}, sys.stdout, ensure_ascii=False)

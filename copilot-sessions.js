@@ -27,6 +27,9 @@ function loadSessions(extensionPath) {
   });
 }
 
+// style-src needs 'unsafe-inline': every bar's height / width and every calendar day's colour is
+// an inline style. Without it the webview silently drops them all — the first version showed an
+// empty spend chart and every folder bar at full width.
 function html(webview, extensionUri) {
   const media = vscode.Uri.joinPath(extensionUri, 'media', 'copilot-sessions');
   const css = webview.asWebviewUri(vscode.Uri.joinPath(media, 'view.css'));
@@ -34,7 +37,7 @@ function html(webview, extensionUri) {
   const nonce = crypto.randomBytes(16).toString('base64');
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="${css}">
 <title>Copilot Sessions</title></head>
