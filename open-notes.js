@@ -178,9 +178,9 @@ function collectNotes() {
   return sortNotes(notes);
 }
 
-/** Notița stă sub un folder `sessions/` (notițele sesiunilor de training) → numele colorat. */
+/** Notița stă sub folderul de sesiuni (`~/My Drive/Cursuri/###sesiuni/`, sau un `sessions/`) → numele galben. */
 function isSessionNote(uri) {
-  return uri.scheme === 'file' && /(^|\/)sessions\//i.test(uri.path);
+  return uri.scheme === 'file' && /\/#*(sessions|sesiuni)\//i.test(uri.path); // ~/My Drive/Cursuri/###sesiuni/
 }
 
 // Webview, nu TreeView: un TreeItem are doar etichetă + descriere gri lipită de ea — fără
