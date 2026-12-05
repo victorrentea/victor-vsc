@@ -178,6 +178,11 @@ function collectNotes() {
   return sortNotes(notes);
 }
 
+/** Notița stă sub un folder `sessions/` (notițele sesiunilor de training) → numele colorat. */
+function isSessionNote(uri) {
+  return uri.scheme === 'file' && /(^|\/)sessions\//i.test(uri.path);
+}
+
 // Webview, nu TreeView: un TreeItem are doar etichetă + descriere gri lipită de ea — fără
 // coloane și fără aliniere la dreapta, iar Victor a vrut titlul primul, apoi barele de linii,
 // și data la final, aliniată la dreapta. Culorile/fontul vin din variabilele CSS ale temei, deci arată ca o listă nativă.
@@ -192,14 +197,22 @@ function html(webview) {
   tr:hover { background: var(--vscode-list-hoverBackground); }
   tr.active { background: var(--vscode-list-inactiveSelectionBackground); color: var(--vscode-list-inactiveSelectionForeground, inherit); }
   td { white-space: nowrap; padding: 0 4px; font-variant-numeric: tabular-nums; }
-  td.when { text-align: right; padding-left: 8px; padding-right: 12px; color: var(--vscode-descriptionForeground); }
+  td.when { text-align: left; padding-left: 8px; padding-right: 8px; color: var(--vscode-descriptionForeground); }
+  td.name.session { color: var(--vscode-charts-yellow, #e5c07b); }
+  /* Scrollbar suprapus peste coloana de date: cel nativ ținea o bandă moartă de ~14px în dreapta.
+     Apare doar cât dai scroll sau ții mouse-ul pe marginea din dreapta; se poate trage. */
+  html { scrollbar-width: none; }
+  html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; width: 0; }
+  #thumb { position: fixed; right: 2px; width: 6px; border-radius: 3px; background: var(--vscode-scrollbarSlider-background); opacity: 0; transition: opacity .3s; z-index: 2; }
+  #thumb.on { opacity: 1; transition: opacity .1s; }
+  #thumb.drag, #thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground); width: 8px; right: 1px; border-radius: 4px; }
   tr.today td.when { color: var(--vscode-foreground); }
   td.name { padding-left: 12px; width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
   td.name.untitled { font-style: italic; }
   td.empty { padding: 4px 12px; color: var(--vscode-descriptionForeground); font-style: italic; }
   td.lines { text-align: right; line-height: 0; }
   td.lines i { display: inline-block; width: 4px; height: 11px; margin-left: 2px; border-radius: 1px; background: var(--vscode-descriptionForeground); vertical-align: middle; }
-</style></head><body><table><tbody id="rows"></tbody></table>
+</style></head><body><div id="thumb"></div><table><tbody id="rows"></tbody></table>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
   const rows = document.getElementById('rows');
@@ -229,6 +242,46 @@ function html(webview) {
   rows.addEventListener('mouseleave', hideTip);
   window.addEventListener('scroll', hideTip, true);
   window.addEventListener('blur', hideTip);
+  // Scrollbar-ul propriu (vezi CSS-ul lui #thumb).
+  const thumb = document.getElementById('thumb');
+  const sc = document.scrollingElement;
+  let thumbHide = null, thumbHover = false, drag = null;
+  const placeThumb = () => {
+    const view = window.innerHeight, full = sc.scrollHeight;
+    if (full <= view + 1) { thumb.style.display = 'none'; return false; }
+    thumb.style.display = '';
+    const h = Math.max(20, view * view / full);
+    thumb.style.height = h + 'px';
+    thumb.style.top = (sc.scrollTop / (full - view)) * (view - h) + 'px';
+    return true;
+  };
+  const flashThumb = () => {
+    if (!placeThumb()) return;
+    thumb.classList.add('on');
+    clearTimeout(thumbHide);
+    thumbHide = setTimeout(() => { if (!thumbHover && !drag) thumb.classList.remove('on'); }, 900);
+  };
+  window.addEventListener('scroll', flashThumb);
+  window.addEventListener('resize', placeThumb);
+  document.addEventListener('mousemove', (e) => {
+    const near = e.clientX >= window.innerWidth - 14;
+    if (near === thumbHover) return;
+    thumbHover = near;
+    if (near) { if (placeThumb()) { clearTimeout(thumbHide); thumb.classList.add('on'); } } else flashThumb();
+  });
+  document.addEventListener('mouseleave', () => { thumbHover = false; if (!drag) flashThumb(); });
+  thumb.addEventListener('mousedown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    drag = { y: e.clientY, top: sc.scrollTop };
+    thumb.classList.add('drag');
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!drag) return;
+    const view = window.innerHeight, full = sc.scrollHeight, h = thumb.offsetHeight;
+    sc.scrollTop = drag.top + (e.clientY - drag.y) * (full - view) / Math.max(1, view - h);
+  });
+  window.addEventListener('mouseup', () => { if (!drag) return; drag = null; thumb.classList.remove('drag'); flashThumb(); });
+  thumb.addEventListener('click', (e) => e.stopPropagation());
   const bars = (n) => { const td = cell('lines', ''); for (let i = 0; i < n; i++) td.append(document.createElement('i')); return td; };
   window.addEventListener('message', ({ data }) => {
     if (data.type !== 'notes') return;
@@ -247,13 +300,14 @@ function html(webview) {
       if (n.key === data.active) tr.classList.add('active');
       if (n.today) tr.classList.add('today');
       tr._note = n;
-      tr.append(cell('name' + (n.untitled ? ' untitled' : ''), n.label), bars(n.lines),
+      tr.append(cell('name' + (n.untitled ? ' untitled' : '') + (n.session ? ' session' : ''), n.label), bars(n.lines),
         cell('when', n.when));
       tr.addEventListener('click', () => vscode.postMessage({ type: 'open', key: n.key }));
       return tr;
     }));
     // Lista se redesenează (o editare, minutul care trece): tooltip-ul rândului de sub mouse rămâne.
     const again = hovered && [...rows.children].find((tr) => tr._note && tr._note.key === hovered);
+    placeThumb();
     if (again && again.matches(':hover')) { tipRow = again; tipPart = hoveredPart; showTip(again); } else hideTip();
   });
   vscode.postMessage({ type: 'ready' });
@@ -319,7 +373,7 @@ function register(context) {
     uris = new Map(notes.map((n) => [n.key, n.uri]));
     const rows = notes.map((n) => {
         const when = whenCell(n.mtime, now);
-        return { key: n.key, label: n.label, untitled: n.uri.scheme === 'untitled', when, today: /^\d\d:\d\d$/.test(when), lines: linesCell(n.lines), count: n.lines, head: n.head };
+        return { key: n.key, label: n.label, untitled: n.uri.scheme === 'untitled', session: isSessionNote(n.uri), when, today: /^\d\d:\d\d$/.test(when), lines: linesCell(n.lines), count: n.lines, head: n.head };
       });
     notesByKey = new Map(rows.map((n) => [n.key, n]));
     view.webview.postMessage({ type: 'notes', filtering: !!filter.trim(), active: activeKey(), notes: rows });
