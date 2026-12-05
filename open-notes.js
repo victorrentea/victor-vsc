@@ -11,6 +11,11 @@
 // Hover pe un rând (150 ms) = tooltip propriu cu primele ~12 rânduri ale notiței (din document, backup sau disc), desenat de
 // vscode-patch/workbench.js în dreapta sidebar-ului, ca să nu acopere celelalte notițe. Panoul nativ „No Folder Opened"
 // se ascunde la activare (`.removeView`; click-dreapta pe antet îl aduce înapoi).
+// Click pe rotiță pe un rând = „închid?": un buton apare în rând, centrat fix sub mouse, deci al doilea
+// click pe rotiță (sau un click normal pe el) închide tab-ul. Plecat de pe rând / Esc / scroll = renunță.
+// Fără niciun X în listă. Un tab cu modificări nesalvate (toate `Untitled-NNN` scrise) se închide
+// ARUNCÂND textul (butonul spune „Discard & close"), nu cu dialogul de salvare al VS Code: altfel
+// dublul click pe rotiță n-ar mai fi rapid.
 //
 // „Ultima modificare" = maximul dintre:
 //   - ora ultimei editări, ștampilată de noi la fiecare `onDidChangeTextDocument` și ținută în
@@ -172,7 +177,7 @@ function collectNotes() {
         } catch (_) { /* fișier șters: rămâne ce știm */ }
       }
       if (lines == null && uri.scheme === 'untitled') lines = 1; // untitled gol: fără backup
-      notes.push({ uri, key, label: tab.label, mtime: mtime || null, lines, head: head || [] });
+      notes.push({ uri, key, label: tab.label, mtime: mtime || null, lines, head: head || [], dirty: tab.isDirty });
     }
   }
   return sortNotes(notes);
@@ -208,6 +213,13 @@ function html(webview) {
   tr.today td.when { color: var(--vscode-foreground); }
   td.name { padding-left: 12px; width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
   td.name.untitled { font-style: italic; }
+  /* Confirmarea de închidere (click pe rotiță): fixă, peste rândul notiței, centrată sub mouse. */
+  #confirm { position: fixed; display: none; z-index: 3; height: 20px; padding: 0 10px; border: none; border-radius: 3px;
+    font: inherit; white-space: nowrap; cursor: pointer;
+    background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+  #confirm:hover { background: var(--vscode-button-hoverBackground); }
+  #confirm.dirty { background: var(--vscode-statusBarItem-errorBackground, #c72e0f); color: var(--vscode-statusBarItem-errorForeground, #fff); }
+  #confirm.on { display: block; }
   td.empty { padding: 4px 12px; color: var(--vscode-descriptionForeground); font-style: italic; }
   /* Lungimea: 3 locuri sub dată, pe toată lățimea coloanei (aceeași pe toate rândurile), câte unul
      plin la 100 de linii — o bară de progres pe segmente. Locurile goale nu se desenează. */
@@ -217,7 +229,7 @@ function html(webview) {
   td.when .len i.on { background: var(--vscode-descriptionForeground); opacity: .8; }
   /* Rândurile nu cad toate pe pixeli fizici întregi, iar o bară de 2px pe o poziție fracționară
      iese antialiasată mai groasă/mai subțire de la un rând la altul. snapBars() o aliniază la pixel. */
-</style></head><body><div id="thumb"></div><table><tbody id="rows"></tbody></table>
+</style></head><body><div id="thumb"></div><button id="confirm"></button><table><tbody id="rows"></tbody></table>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
   const rows = document.getElementById('rows');
@@ -307,6 +319,44 @@ function html(webview) {
     td.append(len);
     return td;
   };
+  // Click pe rotiță = confirmarea de închidere (vezi antetul fișierului).
+  const confirmBtn = document.getElementById('confirm');
+  let confirm = null; // { key, x }
+  const cancelClose = () => { confirm = null; confirmBtn.classList.remove('on'); };
+  const placeConfirm = () => {
+    const tr = confirm && [...rows.children].find((r) => r._note && r._note.key === confirm.key);
+    if (!tr) { cancelClose(); return; }
+    confirmBtn.textContent = tr._note.dirty ? 'Discard & close' : 'Close';
+    confirmBtn.classList.toggle('dirty', !!tr._note.dirty);
+    confirmBtn.classList.add('on');
+    const r = tr.getBoundingClientRect(), w = confirmBtn.offsetWidth;
+    confirmBtn.style.top = (r.top + (r.height - confirmBtn.offsetHeight) / 2) + 'px';
+    confirmBtn.style.left = Math.max(2, Math.min(window.innerWidth - w - 2, confirm.x - w / 2)) + 'px';
+  };
+  const doClose = () => { if (confirm) vscode.postMessage({ type: 'close', key: confirm.key }); cancelClose(); };
+  document.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); }); // fără autoscroll
+  document.addEventListener('auxclick', (e) => {
+    if (e.button !== 1) return;
+    e.preventDefault();
+    if (confirm && e.target === confirmBtn) { doClose(); return; }
+    const tr = e.target.closest && e.target.closest('tr');
+    if (!tr || !tr._note) { cancelClose(); return; }
+    hideTip();
+    confirm = { key: tr._note.key, x: e.clientX };
+    placeConfirm();
+  });
+  confirmBtn.addEventListener('click', (e) => { e.stopPropagation(); doClose(); });
+  document.addEventListener('click', (e) => { if (e.target !== confirmBtn) cancelClose(); }, true);
+  document.addEventListener('mousemove', (e) => {
+    if (!confirm) return;
+    const tr = [...rows.children].find((r) => r._note && r._note.key === confirm.key);
+    const r = tr && tr.getBoundingClientRect();
+    if (!r || e.clientY < r.top - 2 || e.clientY > r.bottom + 2) cancelClose();
+  });
+  document.addEventListener('mouseleave', cancelClose);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cancelClose(); });
+  window.addEventListener('scroll', cancelClose, true);
+  window.addEventListener('blur', cancelClose);
   window.addEventListener('message', ({ data }) => {
     if (data.type !== 'notes') return;
     const hovered = tipRow && tipRow._note && tipRow._note.key;
@@ -328,11 +378,12 @@ function html(webview) {
       tr.addEventListener('click', () => vscode.postMessage({ type: 'open', key: n.key }));
       return tr;
     }));
+    if (confirm) placeConfirm(); // redesenarea (o editare, minutul care trece) nu pierde confirmarea
     // Lista se redesenează (o editare, minutul care trece): tooltip-ul rândului de sub mouse rămâne.
     const again = hovered && [...rows.children].find((tr) => tr._note && tr._note.key === hovered);
     placeThumb();
     snapBars();
-    if (again && again.matches(':hover')) { tipRow = again; tipPart = hoveredPart; showTip(again); } else hideTip();
+    if (!confirm && again && again.matches(':hover')) { tipRow = again; tipPart = hoveredPart; showTip(again); } else hideTip();
   });
   vscode.postMessage({ type: 'ready' });
 </script></body></html>`;
@@ -353,6 +404,23 @@ async function noteText(uri) {
 function activeKey() {
   const tab = vscode.window.tabGroups.activeTabGroup && vscode.window.tabGroups.activeTabGroup.activeTab;
   return tab && tab.input instanceof vscode.TabInputText ? tab.input.uri.toString() : null;
+}
+
+/** Închide toate taburile notiței. Nesalvat ⇒ revert + close (fără dialogul „Save?"): butonul
+ *  de confirmare a spus deja „Discard & close". API-ul n-are revert pe un document anume, deci
+ *  tab-ul trece întâi în față, în grupul lui, și se închide ca editor activ. */
+async function closeNote(uri) {
+  const key = uri.toString();
+  const find = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs)
+    .filter((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === key);
+  const clean = find().filter((t) => !t.isDirty);
+  if (clean.length) await vscode.window.tabGroups.close(clean);
+  for (let guard = 0; guard < 5; guard++) {
+    const tab = find()[0];
+    if (!tab) return;
+    await vscode.window.showTextDocument(uri, { viewColumn: tab.group.viewColumn, preview: false, preserveFocus: false });
+    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  }
 }
 
 function register(context) {
@@ -397,7 +465,7 @@ function register(context) {
     uris = new Map(notes.map((n) => [n.key, n.uri]));
     const rows = notes.map((n) => {
         const when = whenCell(n.mtime, now);
-        return { key: n.key, label: n.label, untitled: n.uri.scheme === 'untitled', session: isSessionNote(n.uri), when, today: /^\d\d:\d\d$/.test(when), lines: linesCell(n.lines), count: n.lines, head: n.head };
+        return { key: n.key, label: n.label, dirty: n.dirty, untitled: n.uri.scheme === 'untitled', session: isSessionNote(n.uri), when, today: /^\d\d:\d\d$/.test(when), lines: linesCell(n.lines), count: n.lines, head: n.head };
       });
     notesByKey = new Map(rows.map((n) => [n.key, n]));
     view.webview.postMessage({ type: 'notes', filtering: !!filter.trim(), active: activeKey(), notes: rows });
@@ -428,6 +496,9 @@ function register(context) {
           setTip(!n ? null : msg.part === 'lines'
             ? { count: n.count, top: msg.top, bottom: msg.bottom }
             : { head: n.head, top: msg.top, bottom: msg.bottom });
+        } else if (msg.type === 'close' && uris.has(msg.key)) {
+          setTip(null);
+          closeNote(uris.get(msg.key)).then(() => refreshSoon(0), () => refreshSoon(0));
         } else if (msg.type === 'open' && uris.has(msg.key)) {
           vscode.commands.executeCommand('vscode.open', uris.get(msg.key), { preview: false });
         }
