@@ -179,8 +179,8 @@ function collectNotes() {
 }
 
 // Webview, nu TreeView: un TreeItem are doar etichetă + descriere gri lipită de ea — fără
-// coloane și fără aliniere la dreapta, iar Victor a vrut data ca primă coloană și liniile
-// aliniate la dreapta. Culorile/fontul vin din variabilele CSS ale temei, deci arată ca o listă nativă.
+// coloane și fără aliniere la dreapta, iar Victor a vrut titlul primul, apoi barele de linii,
+// și data la final, aliniată la dreapta. Culorile/fontul vin din variabilele CSS ale temei, deci arată ca o listă nativă.
 function html(webview) {
   const nonce = Math.random().toString(36).slice(2);
   return `<!DOCTYPE html><html><head><meta charset="utf-8">
@@ -192,12 +192,12 @@ function html(webview) {
   tr:hover { background: var(--vscode-list-hoverBackground); }
   tr.active { background: var(--vscode-list-inactiveSelectionBackground); color: var(--vscode-list-inactiveSelectionForeground, inherit); }
   td { white-space: nowrap; padding: 0 4px; font-variant-numeric: tabular-nums; }
-  td.when { padding-left: 12px; padding-right: 10px; color: var(--vscode-descriptionForeground); }
+  td.when { text-align: right; padding-left: 8px; padding-right: 12px; color: var(--vscode-descriptionForeground); }
   tr.today td.when { color: var(--vscode-foreground); }
-  td.name { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  td.name { padding-left: 12px; width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
   td.name.untitled { font-style: italic; }
   td.empty { padding: 4px 12px; color: var(--vscode-descriptionForeground); font-style: italic; }
-  td.lines { text-align: right; padding-right: 12px; line-height: 0; }
+  td.lines { text-align: right; line-height: 0; }
   td.lines i { display: inline-block; width: 4px; height: 11px; margin-left: 2px; border-radius: 1px; background: var(--vscode-descriptionForeground); vertical-align: middle; }
 </style></head><body><table><tbody id="rows"></tbody></table>
 <script nonce="${nonce}">
@@ -247,8 +247,8 @@ function html(webview) {
       if (n.key === data.active) tr.classList.add('active');
       if (n.today) tr.classList.add('today');
       tr._note = n;
-      tr.append(cell('when', n.when),
-        cell('name' + (n.untitled ? ' untitled' : ''), n.label), bars(n.lines));
+      tr.append(cell('name' + (n.untitled ? ' untitled' : ''), n.label), bars(n.lines),
+        cell('when', n.when));
       tr.addEventListener('click', () => vscode.postMessage({ type: 'open', key: n.key }));
       return tr;
     }));
