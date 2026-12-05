@@ -215,6 +215,8 @@ function html(webview) {
   td.when .len { position: absolute; left: 8px; right: 8px; bottom: 2px; height: 2px; display: flex; gap: 2px; }
   td.when .len i { flex: 1; border-radius: 1px; }
   td.when .len i.on { background: var(--vscode-descriptionForeground); opacity: .8; }
+  /* Rândurile nu cad toate pe pixeli fizici întregi, iar o bară de 2px pe o poziție fracționară
+     iese antialiasată mai groasă/mai subțire de la un rând la altul. snapBars() o aliniază la pixel. */
 </style></head><body><div id="thumb"></div><table><tbody id="rows"></tbody></table>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
@@ -285,6 +287,18 @@ function html(webview) {
   });
   window.addEventListener('mouseup', () => { if (!drag) return; drag = null; thumb.classList.remove('drag'); flashThumb(); });
   thumb.addEventListener('click', (e) => e.stopPropagation());
+  // Fiecare bară pe pixeli fizici întregi, ca toate să aibă aceeași grosime (vezi CSS-ul).
+  const snapBars = () => {
+    const dpr = window.devicePixelRatio || 1;
+    const h = Math.max(1, Math.round(2 * dpr)) / dpr;
+    for (const len of rows.querySelectorAll('.len')) {
+      len.style.transform = '';
+      len.style.height = h + 'px';
+      const y = (len.getBoundingClientRect().top + window.scrollY) * dpr;
+      len.style.transform = 'translateY(' + (Math.round(y) - y) / dpr + 'px)';
+    }
+  };
+  window.addEventListener('resize', snapBars);
   const whenCell = (text, n) => {
     const td = cell('when', text);
     if (!n) return td;
@@ -317,6 +331,7 @@ function html(webview) {
     // Lista se redesenează (o editare, minutul care trece): tooltip-ul rândului de sub mouse rămâne.
     const again = hovered && [...rows.children].find((tr) => tr._note && tr._note.key === hovered);
     placeThumb();
+    snapBars();
     if (again && again.matches(':hover')) { tipRow = again; tipPart = hoveredPart; showTip(again); } else hideTip();
   });
   vscode.postMessage({ type: 'ready' });
