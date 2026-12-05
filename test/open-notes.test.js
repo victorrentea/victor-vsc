@@ -5,7 +5,7 @@ const Module = require('module');
 // open-notes.js cere `vscode` doar pentru view; partea pură nu-l atinge.
 const load = Module._load;
 Module._load = (req, ...rest) => (req === 'vscode' ? {} : load(req, ...rest));
-const { backupUri, countLines, linesCell, whenCell, sortNotes, previewLines } = require('../open-notes');
+const { backupUri, countLines, linesCell, whenCell, sortNotes, previewLines, rememberClosed } = require('../open-notes');
 Module._load = load;
 
 test('uri-ul din primul rând al unui backup hot exit', () => {
@@ -45,4 +45,12 @@ test('previzualizarea: fără golurile de la început și de la coadă, rânduri
   assert.deepStrictEqual(previewLines(''), []);
   assert.strictEqual(previewLines(Array.from({ length: 30 }, (_, i) => 'r' + i).join('\n')).length, 12);
   assert.strictEqual(previewLines('a'.repeat(500))[0].length, 160);
+});
+
+test('„Closed": cel mai recent închis sus, fără dubluri, tăiat la max', () => {
+  const list = [{ uri: 'file:///a', closedAt: 1 }, { uri: 'file:///b', closedAt: 2 }];
+  assert.deepStrictEqual(rememberClosed(list, ['file:///b', 'file:///c'], 9, 3).map((c) => c.uri),
+    ['file:///b', 'file:///c', 'file:///a']);
+  assert.deepStrictEqual(rememberClosed(list, ['file:///c'], 9, 2).map((c) => c.uri), ['file:///c', 'file:///a']);
+  assert.strictEqual(rememberClosed([], ['file:///x'], 7)[0].closedAt, 7);
 });

@@ -16,6 +16,9 @@
 // Fără niciun X în listă. Un tab cu modificări nesalvate (toate `Untitled-NNN` scrise) se închide
 // ARUNCÂND textul (butonul spune „Discard & close"), nu cu dialogul de salvare al VS Code: altfel
 // dublul click pe rotiță n-ar mai fi rapid.
+// Sub listă, „Closed": fișierele SALVATE închise de atunci (un untitled închis nu mai există nicăieri),
+// cel mai recent închis sus, estompate; click = redeschis (și urcă la loc în listă), rotița = „Forget".
+// Ținute în `workspaceState` (max 30); un fișier șters de pe disc dispare din ele.
 //
 // „Ultima modificare" = maximul dintre:
 //   - ora ultimei editări, ștampilată de noi la fiecare `onDidChangeTextDocument` și ținută în
@@ -96,6 +99,15 @@ function sortNotes(notes) {
     .map((x) => x.n);
 }
 
+const CLOSED_MAX = 30;
+
+/** Lista „Closed" după ce s-au închis `uris` (cel mai recent sus, fără dubluri, max CLOSED_MAX). */
+function rememberClosed(list, uris, now = Date.now(), max = CLOSED_MAX) {
+  const fresh = uris.map((uri) => ({ uri, closedAt: now }));
+  const drop = new Set(uris);
+  return fresh.concat(list.filter((c) => !drop.has(c.uri))).slice(0, max);
+}
+
 // ── backup-uri hot exit ───────────────────────────────────────────────────────
 
 // path → { mtimeMs, uri, lines }: un backup se citește din nou doar când i se schimbă mtime-ul.
@@ -141,6 +153,8 @@ function readBackups() {
 // ── view-ul ───────────────────────────────────────────────────────────────────
 
 const STAMPS_KEY = 'victorVsc.openNotes.editedAt';
+const CLOSED_KEY = 'victorVsc.openNotes.closed';
+let closed = []; // [{ uri: string, closedAt: ms }] — fișierele salvate închise, persistate în workspaceState
 let stamps = {}; // uri → ms ale ultimei editări; persistat în workspaceState
 
 function isEmptyWindow() {
@@ -183,6 +197,21 @@ function collectNotes() {
   return sortNotes(notes);
 }
 
+/** Fișierele din „Closed" care încă există pe disc și nu s-au redeschis între timp. */
+function collectClosed(openKeys) {
+  const out = [];
+  for (const c of closed) {
+    if (openKeys.has(c.uri)) continue;
+    try {
+      const uri = vscode.Uri.parse(c.uri);
+      const st = fs.statSync(uri.fsPath);
+      const text = st.size < 20 * 1024 * 1024 ? fs.readFileSync(uri.fsPath, 'utf8') : '';
+      out.push({ uri, key: c.uri, label: path.basename(uri.fsPath), mtime: st.mtimeMs, lines: countLines(text), head: previewLines(text), closed: true, text });
+    } catch (_) { /* șters de pe disc: nu-l mai arătăm */ }
+  }
+  return out;
+}
+
 /** Notița stă sub folderul de sesiuni (`~/My Drive/Cursuri/###sesiuni/`, sau un `sessions/`) → numele galben. */
 function isSessionNote(uri) {
   return uri.scheme === 'file' && /\/#*(sessions|sesiuni)\//i.test(uri.path); // ~/My Drive/Cursuri/###sesiuni/
@@ -220,6 +249,12 @@ function html(webview) {
   #confirm:hover { background: var(--vscode-button-hoverBackground); }
   #confirm.dirty { background: var(--vscode-statusBarItem-errorBackground, #c72e0f); color: var(--vscode-statusBarItem-errorForeground, #fff); }
   #confirm.on { display: block; }
+  tr.closed { opacity: .55; }
+  tr.closed:hover { opacity: .9; }
+  tr.sep { height: 26px; cursor: default; }
+  tr.sep:hover { background: none; }
+  tr.sep td { vertical-align: bottom; padding: 0 12px 3px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--vscode-sideBarSectionHeader-foreground, var(--vscode-descriptionForeground)); border-top: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-panel-border, rgba(128,128,128,.35))); }
   td.empty { padding: 4px 12px; color: var(--vscode-descriptionForeground); font-style: italic; }
   /* Lungimea: 3 locuri sub dată, pe toată lățimea coloanei (aceeași pe toate rândurile), câte unul
      plin la 100 de linii — o bară de progres pe segmente. Locurile goale nu se desenează. */
@@ -326,8 +361,8 @@ function html(webview) {
   const placeConfirm = () => {
     const tr = confirm && [...rows.children].find((r) => r._note && r._note.key === confirm.key);
     if (!tr) { cancelClose(); return; }
-    confirmBtn.textContent = tr._note.dirty ? 'Discard & close' : 'Close';
-    confirmBtn.classList.toggle('dirty', !!tr._note.dirty);
+    confirmBtn.textContent = tr._note.closed ? 'Forget' : tr._note.dirty ? 'Discard & close' : 'Close';
+    confirmBtn.classList.toggle('dirty', !tr._note.closed && !!tr._note.dirty);
     confirmBtn.classList.add('on');
     const r = tr.getBoundingClientRect(), w = confirmBtn.offsetWidth;
     confirmBtn.style.top = (r.top + (r.height - confirmBtn.offsetHeight) / 2) + 'px';
@@ -362,22 +397,30 @@ function html(webview) {
     const hovered = tipRow && tipRow._note && tipRow._note.key;
     const hoveredPart = tipPart;
     clearTimeout(tipTimer); tipRow = null;
-    if (data.filtering && !data.notes.length) {
+    if (data.filtering && !data.notes.length && !data.closed.length) {
       hideTip();
       const tr = document.createElement('tr');
       tr.append(cell('empty', 'No open file matches'));
       rows.replaceChildren(tr);
       return;
     }
-    rows.replaceChildren(...data.notes.map((n) => {
+    const row = (n) => {
       const tr = document.createElement('tr');
+      if (n.closed) tr.classList.add('closed');
       if (n.key === data.active) tr.classList.add('active');
       if (n.today) tr.classList.add('today');
       tr._note = n;
       tr.append(cell('name' + (n.untitled ? ' untitled' : '') + (n.session ? ' session' : ''), n.label), whenCell(n.when, n.lines));
       tr.addEventListener('click', () => vscode.postMessage({ type: 'open', key: n.key }));
       return tr;
-    }));
+    };
+    const all = data.notes.map(row);
+    if (data.closed.length) {
+      const sep = document.createElement('tr'); sep.className = 'sep';
+      const td = cell('', 'Closed'); td.colSpan = 2; sep.append(td);
+      all.push(sep, ...data.closed.map(row));
+    }
+    rows.replaceChildren(...all);
     if (confirm) placeConfirm(); // redesenarea (o editare, minutul care trece) nu pierde confirmarea
     // Lista se redesenează (o editare, minutul care trece): tooltip-ul rândului de sub mouse rămâne.
     const again = hovered && [...rows.children].find((tr) => tr._note && tr._note.key === hovered);
@@ -425,6 +468,7 @@ async function closeNote(uri) {
 
 function register(context) {
   stamps = context.workspaceState.get(STAMPS_KEY, {});
+  closed = context.workspaceState.get(CLOSED_KEY, []);
   let saveTimer = null;
   const saveStamps = () => {
     clearTimeout(saveTimer);
@@ -456,19 +500,22 @@ function register(context) {
     const run = ++pushing;
     const now = Date.now();
     let notes = collectNotes();
+    let shut = collectClosed(new Set(notes.map((n) => n.key)));
     if (filter.trim()) {
       const q = filter;
       const keep = await Promise.all(notes.map(async (n) => matches(q, n.label, await noteText(n.uri))));
       if (run !== pushing) return; // între timp a venit o tastă nouă
       notes = notes.filter((_, i) => keep[i]);
+      shut = shut.filter((n) => matches(q, n.label, n.text));
     }
-    uris = new Map(notes.map((n) => [n.key, n.uri]));
-    const rows = notes.map((n) => {
+    uris = new Map(notes.concat(shut).map((n) => [n.key, n.uri]));
+    const toRow = (n) => {
         const when = whenCell(n.mtime, now);
-        return { key: n.key, label: n.label, dirty: n.dirty, untitled: n.uri.scheme === 'untitled', session: isSessionNote(n.uri), when, today: /^\d\d:\d\d$/.test(when), lines: linesCell(n.lines), count: n.lines, head: n.head };
-      });
-    notesByKey = new Map(rows.map((n) => [n.key, n]));
-    view.webview.postMessage({ type: 'notes', filtering: !!filter.trim(), active: activeKey(), notes: rows });
+        return { key: n.key, label: n.label, closed: !!n.closed, dirty: n.dirty, untitled: n.uri.scheme === 'untitled', session: isSessionNote(n.uri), when, today: /^\d\d:\d\d$/.test(when), lines: linesCell(n.lines), count: n.lines, head: n.head };
+      };
+    const rows = notes.map(toRow), closedRows = shut.map(toRow);
+    notesByKey = new Map(rows.concat(closedRows).map((n) => [n.key, n]));
+    view.webview.postMessage({ type: 'notes', filtering: !!filter.trim(), active: activeKey(), notes: rows, closed: closedRows });
   };
 
   let timer = null;
@@ -496,6 +543,11 @@ function register(context) {
           setTip(!n ? null : msg.part === 'lines'
             ? { count: n.count, top: msg.top, bottom: msg.bottom }
             : { head: n.head, top: msg.top, bottom: msg.bottom });
+        } else if (msg.type === 'close' && closed.some((c) => c.uri === msg.key)) {
+          setTip(null);
+          closed = closed.filter((c) => c.uri !== msg.key);
+          context.workspaceState.update(CLOSED_KEY, closed);
+          refreshSoon(0);
         } else if (msg.type === 'close' && uris.has(msg.key)) {
           setTip(null);
           closeNote(uris.get(msg.key)).then(() => refreshSoon(0), () => refreshSoon(0));
@@ -519,6 +571,15 @@ function register(context) {
         if (k && k.startsWith('untitled:') && !open.has(k) && k in stamps) { delete stamps[k]; changed = true; }
       }
       if (changed) saveStamps();
+      // Fișierele salvate închise de tot (în niciun grup) trec în „Closed". La Reload Window / quit
+      // taburile nu se închid (extension host-ul moare înainte), deci lista nu se umple degeaba.
+      const gone = [...new Set(e.closed
+        .filter((t) => t.input instanceof vscode.TabInputText && t.input.uri.scheme === 'file')
+        .map((t) => t.input.uri.toString()))].filter((k) => !open.has(k));
+      if (gone.length && isEmptyWindow()) {
+        closed = rememberClosed(closed, gone);
+        context.workspaceState.update(CLOSED_KEY, closed);
+      }
       refreshSoon(e.opened.length || e.closed.length ? 800 : 100); // altfel: s-a schimbat doar tab-ul activ
     }),
     vscode.workspace.onDidChangeTextDocument((e) => {
@@ -551,4 +612,4 @@ function register(context) {
   }
 }
 
-module.exports = { register, backupUri, countLines, linesCell, whenCell, sortNotes, previewLines };
+module.exports = { register, rememberClosed, backupUri, countLines, linesCell, whenCell, sortNotes, previewLines };
