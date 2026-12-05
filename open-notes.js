@@ -7,7 +7,7 @@
 //
 // Aici: un view (webview, ca să aibă coloane) în containerul Explorer, vizibil doar cu `workbenchState == empty`, cu toate
 // taburile text din fereastră, cel mai recent modificat sus, pe coloane: dată (azi: ora) | nume |
-// lungime (bare verticale desenate, aliniate la dreapta, ca o bară de progres, câte una la 100 de linii, max 3; cifra exactă doar în tooltip). Click = tab-ul în față.
+// lungimea ca segmente orizontale subțiri sub dată, ca o bară de progres (câte unul la 100 de linii, max 3; cifra exactă doar în tooltip, peste dată). Click = tab-ul în față.
 // Hover pe un rând (150 ms) = tooltip propriu cu primele ~12 rânduri ale notiței (din document, backup sau disc), desenat de
 // vscode-patch/workbench.js în dreapta sidebar-ului, ca să nu acopere celelalte notițe. Panoul nativ „No Folder Opened"
 // se ascunde la activare (`.removeView`; click-dreapta pe antet îl aduce înapoi).
@@ -42,7 +42,7 @@ function backupUri(firstLine) {
   return m && /^[a-z][\w+.-]*:/i.test(m[1]) ? m[1] : null;
 }
 
-/** Lungimea fără cifre (cifra exactă distrage): câte bare verticale, una la fiecare sută de linii, maxim 3. */
+/** Lungimea fără cifre (cifra exactă distrage): câte segmente sub dată, unul la fiecare sută de linii, maxim 3. */
 function linesCell(lines) {
   return lines == null ? 0 : Math.min(3, Math.floor(lines / 100));
 }
@@ -184,8 +184,7 @@ function isSessionNote(uri) {
 }
 
 // Webview, nu TreeView: un TreeItem are doar etichetă + descriere gri lipită de ea — fără
-// coloane și fără aliniere la dreapta, iar Victor a vrut titlul primul, apoi barele de linii,
-// și data la final, aliniată la dreapta. Culorile/fontul vin din variabilele CSS ale temei, deci arată ca o listă nativă.
+// coloane, iar Victor a vrut titlul primul și data la final, cu lungimea notiței ca segmente sub ea. Culorile/fontul vin din variabilele CSS ale temei, deci arată ca o listă nativă.
 function html(webview) {
   const nonce = Math.random().toString(36).slice(2);
   return `<!DOCTYPE html><html><head><meta charset="utf-8">
@@ -210,8 +209,12 @@ function html(webview) {
   td.name { padding-left: 12px; width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
   td.name.untitled { font-style: italic; }
   td.empty { padding: 4px 12px; color: var(--vscode-descriptionForeground); font-style: italic; }
-  td.lines { text-align: right; line-height: 0; }
-  td.lines i { display: inline-block; width: 4px; height: 11px; margin-left: 2px; border-radius: 1px; background: var(--vscode-descriptionForeground); vertical-align: middle; }
+  /* Lungimea: 3 locuri sub dată, pe toată lățimea coloanei (aceeași pe toate rândurile), câte unul
+     plin la 100 de linii — o bară de progres pe segmente. Locurile goale nu se desenează. */
+  td.when { position: relative; }
+  td.when .len { position: absolute; left: 8px; right: 8px; bottom: 2px; height: 2px; display: flex; gap: 2px; }
+  td.when .len i { flex: 1; border-radius: 1px; }
+  td.when .len i.on { background: var(--vscode-descriptionForeground); opacity: .8; }
 </style></head><body><div id="thumb"></div><table><tbody id="rows"></tbody></table>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
@@ -220,7 +223,7 @@ function html(webview) {
   // Tooltip: îl desenează workbench.js (vscode-patch), în DREAPTA sidebar-ului, peste editor —
   // un webview nu poate desena în afara lui, iar sub rând acoperea celelalte notițe.
   // Aici doar spunem extensiei ce notiță e sub mouse și la ce înălțime e rândul.
-  // Peste barele de linii, tooltip-ul arată doar numărul de linii; în rest, conținutul notiței.
+  // Peste dată (cu segmentele de lungime sub ea), tooltip-ul arată doar numărul de linii; în rest, conținutul notiței.
   let tipTimer = null, tipRow = null, tipPart = null, tipShown = false;
   const hideTip = () => {
     clearTimeout(tipTimer); tipRow = null; tipPart = null;
@@ -233,7 +236,7 @@ function html(webview) {
   };
   rows.addEventListener('mouseover', (e) => {
     const tr = e.target.closest('tr');
-    const part = e.target.closest('td.lines') ? 'lines' : 'text';
+    const part = e.target.closest('td.when') ? 'lines' : 'text';
     if (!tr || !tr._note || (tr === tipRow && part === tipPart)) return;
     clearTimeout(tipTimer); // tooltip-ul rândului vechi rămâne până apare cel nou: fără pâlpâit
     tipRow = tr; tipPart = part;
@@ -282,7 +285,14 @@ function html(webview) {
   });
   window.addEventListener('mouseup', () => { if (!drag) return; drag = null; thumb.classList.remove('drag'); flashThumb(); });
   thumb.addEventListener('click', (e) => e.stopPropagation());
-  const bars = (n) => { const td = cell('lines', ''); for (let i = 0; i < n; i++) td.append(document.createElement('i')); return td; };
+  const whenCell = (text, n) => {
+    const td = cell('when', text);
+    if (!n) return td;
+    const len = document.createElement('span'); len.className = 'len';
+    for (let i = 0; i < 3; i++) { const seg = document.createElement('i'); if (i < n) seg.className = 'on'; len.append(seg); }
+    td.append(len);
+    return td;
+  };
   window.addEventListener('message', ({ data }) => {
     if (data.type !== 'notes') return;
     const hovered = tipRow && tipRow._note && tipRow._note.key;
@@ -300,8 +310,7 @@ function html(webview) {
       if (n.key === data.active) tr.classList.add('active');
       if (n.today) tr.classList.add('today');
       tr._note = n;
-      tr.append(cell('name' + (n.untitled ? ' untitled' : '') + (n.session ? ' session' : ''), n.label), bars(n.lines),
-        cell('when', n.when));
+      tr.append(cell('name' + (n.untitled ? ' untitled' : '') + (n.session ? ' session' : ''), n.label), whenCell(n.when, n.lines));
       tr.addEventListener('click', () => vscode.postMessage({ type: 'open', key: n.key }));
       return tr;
     }));
