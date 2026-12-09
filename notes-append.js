@@ -42,16 +42,75 @@ function removalRange(text, line, eol = '\n') {
   return null;
 }
 
+/** Every line on `disk` is also in `text` (as many times): writing `text` over `disk` loses
+ *  nothing somebody else put there. The test for overwriting after a refused save. */
+function coversDisk(disk, text) {
+  const left = new Map();
+  for (const l of String(text).split(/\r?\n/)) left.set(l, (left.get(l) || 0) + 1);
+  for (const l of String(disk).split(/\r?\n/)) {
+    const n = left.get(l) || 0;
+    if (n === 0) return false;
+    left.set(l, n - 1);
+  }
+  return true;
+}
+
 function realpath(p) {
   try { return fs.realpathSync(p); } catch (_) { return p; }
 }
 
 /** The document for `file` this window holds, if any. By realpath: "~/My Drive/…" and the
- *  CloudStorage path it resolves to are the same file under two names. */
+ *  CloudStorage path it resolves to are the same file under two names. The exact path first,
+ *  then one shown in an editor: a copy loaded only in the background is the last choice. */
 function openDocument(vscode, file) {
   const want = realpath(file);
-  return vscode.workspace.textDocuments.find((d) =>
+  const docs = vscode.workspace.textDocuments.filter((d) =>
     d.uri.scheme === 'file' && !d.isClosed && (d.uri.fsPath === file || realpath(d.uri.fsPath) === want));
+  const shown = new Set(vscode.window.visibleTextEditors.map((e) => e.document));
+  const rank = (d) => (d.uri.fsPath === file ? 0 : 2) + (shown.has(d) ? 0 : 1);
+  return docs.sort((a, b) => rank(a) - rank(b))[0];
+}
+
+/** A save the editor refused, mended. On 2026-12-09 every append of a workshop morning failed with
+ *  "File Modified Since": the model's idea of the file's date had gone stale (the disk held the
+ *  same text it last saw, under a newer date), a failed save leaves the model dirty and stuck, so
+ *  autosave stopped too, and each next line failed the same way until the "file is newer"
+ *  Compare / Overwrite toast surfaced an hour later. The model cannot be told to overwrite from an
+ *  extension, so: when the disk holds nothing the document lacks, write the document's text there
+ *  ourselves and revert the model onto it, which reloads the same text (carets stay) with a fresh
+ *  date. When the disk has lines the document lacks, somebody else wrote them: leave the conflict
+ *  to VS Code's own Compare / Overwrite. */
+async function mendRefusedSave(vscode, doc) {
+  const file = doc.uri.fsPath;
+  let disk;
+  try { disk = fs.readFileSync(file, 'utf8'); } catch (_) { return false; }
+  const text = doc.getText();
+  if (!coversDisk(disk, text)) return false;
+  const version = doc.version;
+  if (disk !== text) {
+    try { fs.writeFileSync(file, text, 'utf8'); } catch (_) { return false; }
+  }
+  // `workbench.action.files.revert` reverts the active editor, so ours must be it, briefly.
+  const before = vscode.window.activeTextEditor;
+  if (!before || before.document !== doc) {
+    const column = (vscode.window.visibleTextEditors.find((e) => e.document === doc) || {}).viewColumn;
+    await vscode.window.showTextDocument(doc, { preserveFocus: true, preview: false, viewColumn: column });
+  }
+  const active = vscode.window.activeTextEditor;
+  // Typed in meanwhile: a revert would drop those keys. Leave it dirty; the next save says.
+  if (!active || active.document !== doc || doc.version !== version) return false;
+  await vscode.commands.executeCommand('workbench.action.files.revert');
+  if (before && before.document !== doc) {
+    await vscode.window.showTextDocument(before.document, { preserveFocus: true, viewColumn: before.viewColumn });
+  }
+  return !doc.isDirty;
+}
+
+/** Save `doc`, mending a refusal when that loses nothing (see `mendRefusedSave`). */
+async function saveOrMend(vscode, doc) {
+  if (await doc.save()) return { saved: true, mended: false };
+  const mended = await mendRefusedSave(vscode, doc);
+  return { saved: mended, mended };
 }
 
 /** Apply one edit to `doc` without moving anybody's caret: an insert at the end shifts a caret
@@ -81,8 +140,8 @@ async function append(vscode, { path: file, line, onlyIfDirty }) {
   const applied = await editKeepingCarets(vscode, doc, (edit) =>
     edit.insert(doc.uri, end, appendText(doc.getText(), line, eol)));
   if (!applied) return { code: 409, body: { ok: false, open: true, error: 'edit refused' } };
-  const saved = await doc.save();
-  return { code: 200, body: { ok: true, saved, path: doc.uri.fsPath } };
+  const { saved, mended } = await saveOrMend(vscode, doc);
+  return { code: 200, body: { ok: true, saved, mended, path: doc.uri.fsPath } };
 }
 
 /** `/notes-unappend` — `{path, line}`: the undo of an append, removing the last copy of the line. */
@@ -98,8 +157,8 @@ async function unappend(vscode, { path: file, line }) {
   const applied = await editKeepingCarets(vscode, doc, (edit) =>
     edit.delete(doc.uri, new vscode.Range(doc.positionAt(range[0]), doc.positionAt(range[1]))));
   if (!applied) return { code: 409, body: { ok: false, open: true, error: 'edit refused' } };
-  const saved = await doc.save();
-  return { code: 200, body: { ok: true, removed: true, saved } };
+  const { saved, mended } = await saveOrMend(vscode, doc);
+  return { code: 200, body: { ok: true, removed: true, saved, mended } };
 }
 
-module.exports = { appendText, removalRange, append, unappend };
+module.exports = { appendText, removalRange, coversDisk, append, unappend };
