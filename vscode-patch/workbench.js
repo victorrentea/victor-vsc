@@ -1297,12 +1297,26 @@ const VICTOR_WATCH = false;   // apply.sh --watch pune true, pentru iterat pe CS
   const CLAWD = ['...############...', '...##.######.##...', '.################.', '...############...', '....#.#....#.#....'];
   let hudEl = null;
   let hudLabel = '';
+  // Fără innerHTML: workbench-ul cere Trusted Types și aruncă la orice șir de HTML.
   function clawdSvg() {
-    const rects = [];
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 18 10');
+    svg.setAttribute('width', '72');
+    svg.setAttribute('height', '40');
+    svg.setAttribute('fill', '#D97757');
+    svg.setAttribute('shape-rendering', 'crispEdges');
     CLAWD.forEach((row, r) => {
-      for (const m of row.matchAll(/#+/g)) rects.push(`<rect x="${m.index}" y="${r * 2}" width="${m[0].length}" height="2"/>`);
+      for (const m of row.matchAll(/#+/g)) {
+        const rect = document.createElementNS(NS, 'rect');
+        rect.setAttribute('x', String(m.index));
+        rect.setAttribute('y', String(r * 2));
+        rect.setAttribute('width', String(m[0].length));
+        rect.setAttribute('height', '2');
+        svg.appendChild(rect);
+      }
     });
-    return `<svg viewBox="0 0 18 10" width="72" height="40" fill="#D97757" shape-rendering="crispEdges">${rects.join('')}</svg>`;
+    return svg;
   }
   function syncTokenHud() {
     const node = document.querySelector(HUD_ITEM + ' a.statusbar-item-label') || document.querySelector(HUD_ITEM);
@@ -1316,7 +1330,7 @@ const VICTOR_WATCH = false;   // apply.sh --watch pune true, pentru iterat pe CS
     if (!hudEl) {
       hudEl = document.createElement('div');
       hudEl.className = 'victor-token-hud';
-      hudEl.innerHTML = clawdSvg() + '<span></span>';
+      hudEl.append(clawdSvg(), document.createElement('span'));
       document.body.appendChild(hudEl);
     }
     if (label !== hudLabel) {
