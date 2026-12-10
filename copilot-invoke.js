@@ -1,6 +1,7 @@
 const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
+const lm = require('./copilot-lm');
 
 // Ctrl+Space în text simplu / Markdown = o sugestie Copilot (ghost text) la cerere,
 // deși `github.copilot.enable` le ține oprite acolo ca să nu apară singure la tastare.
@@ -163,9 +164,22 @@ async function restoreLegacy() {
 async function invoke() {
   const editor = vscode.window.activeTextEditor;
   if (!editor) return;
+  const doc = editor.document;
+  const pos = editor.selection.active;
+  const version = doc.version;
+  const stillHere = () => vscode.window.activeTextEditor === editor && doc.version === version
+    && editor.selection.active.isEqual(pos);
+  lm.clearOffer();
 
+  // Tastă / mișcare / alt editor = renunță: oprește și cererea către modelul de chat.
+  const cancel = new vscode.CancellationTokenSource();
+  const subs = [
+    vscode.workspace.onDidChangeTextDocument((e) => { if (e.document === doc && e.contentChanges.length) cancel.cancel(); }),
+    vscode.window.onDidChangeTextEditorSelection((e) => { if (e.textEditor === editor) cancel.cancel(); }),
+    vscode.window.onDidChangeActiveTextEditor(() => cancel.cancel()),
+  ];
   const hideSpinner = showSpinner(editor);
-  let asked = false;
+  let shown;
   try {
     // Doar providerul de COMPLETARE al Copilot (ghost text, gpt-41-copilot). Fără
     // `providerId`, cu „next edit suggestions” pornit, cererea o primea doar NES
@@ -176,21 +190,29 @@ async function invoke() {
     // face din `ExtensionIdentifier.toKey` — adică LITERE MICI: `github.copilot-chat`, nu
     // `GitHub.copilot-chat`. Un id care nu se potrivește nu dă eroare: trigger-ul cade în
     // tăcere pe toți providerii, deci tot pe NES (logurile din 10 dec 2026, 11:51).
-    // Fără nimic de propus, VS Code spune „No inline suggestion available” — altfel
-    // bula doar ar dispărea și n-ai ști dacă a mers.
     await vscode.commands.executeCommand('editor.action.inlineSuggest.trigger', {
       providerId: 'github.copilot-chat:completions',
-      showNoResultNotification: true,
     });
-    asked = true;
+    // Trigger-ul se întoarce după răspunsul providerului; ghost text-ul se desenează în
+    // cadrul următor, de-aia workbench.js se uită după o clipă.
+    shown = await askGhostVisible();
+    // Doar când știm sigur că nu s-a văzut nimic: cu `undefined` (patch-ul nu răspunde)
+    // un al doilea ghost text s-ar putea bate cu primul.
+    if (shown !== false || !stillHere()) return;
+
+    // Plasa de siguranță: un model de chat din Copilot (copilot-lm.js). Bula rămâne cât lucrează.
+    const text = await lm.complete(doc, pos, cancel.token);
+    if (!stillHere()) return;
+    if (!text) { shown = false; return; }
+    lm.setOffer(doc, pos, text);
+    await vscode.commands.executeCommand('editor.action.inlineSuggest.trigger', { providerId: lm.PROVIDER_ID });
+    shown = await askGhostVisible();
   } finally {
     hideSpinner();
+    subs.forEach((d) => d.dispose());
+    cancel.dispose();
+    if (shown === false && stillHere()) showNothing(editor);
   }
-  if (!asked) return;
-  // Trigger-ul se întoarce după răspunsul providerului; ghost text-ul se desenează în
-  // cadrul următor, de-aia workbench.js se uită după o clipă.
-  const visible = await askGhostVisible();
-  if (visible === false && vscode.window.activeTextEditor === editor) showNothing(editor);
 }
 
 function register(ctx) {
@@ -198,6 +220,7 @@ function register(ctx) {
   spinnerType = vscode.window.createTextEditorDecorationType({});
   ctx.subscriptions.push(spinnerType);
   restoreLegacy();
+  lm.register(ctx);
   ctx.subscriptions.push(
     vscode.commands.registerCommand('victor-vsc.copilotInvoke', invoke),
     vscode.commands.registerCommand('victor-vsc.nextGhostProbe', nextGhostProbe),
