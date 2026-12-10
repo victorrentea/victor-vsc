@@ -132,9 +132,17 @@ async function invoke() {
 
   const hideSpinner = showSpinner(editor);
   try {
+    // Doar providerul de COMPLETARE al Copilot (ghost text, gpt-41-copilot). Fără
+    // `providerId`, cu „next edit suggestions” pornit, cererea o primea doar NES
+    // (`copilot-nes`, groupId „nes”), care îl exclude pe ăsta (`excludes: ["completions"]`)
+    // și care la capăt de rând de obicei n-are nicio „editare” de propus — Ctrl+Space
+    // trimitea cereri reușite și nu se vedea nimic (logurile din 10 dec 2026, 08:52).
     // Fără nimic de propus, VS Code spune „No inline suggestion available” — altfel
     // bula doar ar dispărea și n-ai ști dacă a mers.
-    await vscode.commands.executeCommand('editor.action.inlineSuggest.trigger', { showNoResultNotification: true });
+    await vscode.commands.executeCommand('editor.action.inlineSuggest.trigger', {
+      providerId: 'GitHub.copilot-chat:completions',
+      showNoResultNotification: true,
+    });
   } finally {
     hideSpinner();
   }
