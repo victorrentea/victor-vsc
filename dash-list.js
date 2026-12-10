@@ -16,9 +16,10 @@ const vscode = require('vscode');
 // în urmă cu o tastă (drumul renderer → extension host → renderer), comanda
 // verifică din nou și, când nu e un item gol, dă Enter-ul obișnuit mai departe.
 //
-// Tab ca în Word: cu cursorul la începutul unui item (imediat după `- `, gol sau nu),
-// tot rândul se mută la dreapta cu un nivel, cursorul cu el — nu se mai pune un tab
-// între marcaj și text. Shift+Tab face deja inversul (outdent-ul nativ mută rândul).
+// Tab ca în Word: cu cursorul oriunde în marcajul unui item — după `-`, în spațiile
+// de după el, până la începutul textului (gol sau nu) — tot rândul se mută la dreapta
+// cu un nivel, cursorul cu el; nu se mai pune un tab între marcaj și text. În textul
+// itemului Tab rămâne tab. Shift+Tab face deja inversul (outdent-ul nativ mută rândul).
 // Aceeași schemă: cheia `victorVsc.dashItemStart` + comanda `victor-vsc.indentDashItem`,
 // care dă Tab-ul obișnuit mai departe când cheia era în urmă.
 //
@@ -32,16 +33,20 @@ const CONTEXT_START = 'victorVsc.dashItemStart';
 const CONTEXT_ITEM = 'victorVsc.dashItem';
 const EMPTY_ITEM = /^[ \t]*-[ \t]+$/;
 const MARKER = /^([ \t]*)-([ \t]+)/;
+const MARKER_ZONE = /^[ \t]*-[ \t]*$/;
 
 /** Rândul e doar indentare + `-` + spații, iar cursorul e după minus. */
 function isEmptyItem(lineText, cursorColumn) {
   return EMPTY_ITEM.test(lineText) && cursorColumn > lineText.indexOf('-');
 }
 
-/** Cursorul stă imediat după marcajul unui item (`- ` + spații), înaintea textului lui. */
+/**
+ * Cursorul stă în marcajul unui item: după `-`, în spațiile de după el, înaintea textului.
+ * Rândul e item doar cu alb după `-` (sau `-` singur), ca `-5` să nu fie listă.
+ */
 function isItemStart(lineText, cursorColumn) {
-  const before = lineText.slice(0, cursorColumn);
-  return EMPTY_ITEM.test(before) && !/^[ \t]/.test(lineText.slice(cursorColumn));
+  if (!MARKER.test(lineText) && !MARKER_ZONE.test(lineText)) return false;
+  return MARKER_ZONE.test(lineText.slice(0, cursorColumn));
 }
 
 /** Cursorul e pe un item, după marcajul lui (oriunde în text). */

@@ -55,13 +55,17 @@ test('the manifest wires both halves to plain text only', () => {
 
 const { isItemStart, isInItem, continuationIndent } = require('../dash-list');
 
-test('Tab indents the item when the cursor sits right after the marker, as in Word', () => {
+test('Tab indents the item when the cursor is anywhere in its marker, as in Word', () => {
   assert.ok(isItemStart('- ', 2), 'empty item');
+  assert.ok(isItemStart('-', 1), 'bare minus');
   assert.ok(isItemStart('  - milk', 4), 'before the text of a filled item');
   assert.ok(isItemStart('\t-  milk', 4));
-  assert.ok(!isItemStart('-  milk', 2), 'still inside the spaces after the marker');
+  assert.ok(isItemStart('-  milk', 2), 'inside the spaces after the marker');
+  assert.ok(isItemStart('- milk', 1), 'right after the minus, before the space');
+  assert.ok(isItemStart('-   ', 2), 'empty item with extra spaces');
   assert.ok(!isItemStart('- milk', 3), 'inside the text: Tab stays a tab');
-  assert.ok(!isItemStart('- milk', 1), 'right after the minus, before the space');
+  assert.ok(!isItemStart('- milk', 0), 'before the minus: native Tab already moves the line');
+  assert.ok(!isItemStart('-5 apples', 1), 'not a list item');
   assert.ok(!isItemStart('milk', 0));
   assert.ok(!isItemStart('  ', 2));
 });

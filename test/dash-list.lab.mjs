@@ -91,6 +91,13 @@ try {
   await scenario('not a list: plain line, lone minus, -5', files.txt,
     async () => { await type('plain'); await press('Enter'); await type('-'); await press('Enter'); await type('-5 x'); await press('Enter'); await type('end'); },
     'plain\n-\n-5 x\nend');
+  // Tab oriunde în marcaj mută tot rândul (cursorul cu el), nu pune un tab între `-` și text.
+  await scenario('Tab inside the spaces after the marker indents the line', files.txt,
+    async () => { await type('-  asda'); await press('Home', 'ArrowRight', 'ArrowRight', 'Tab'); await type('X'); },
+    '    - X asda');
+  await scenario('Tab right after a bare minus indents the line', files.txt,
+    async () => { await type('-'); await press('Tab'); await type('X'); },
+    '    -X');
   await scenario('tab indentation stays a tab', files.tabs,
     async () => { await press('Enter'); await type('b'); },
     'x\n\ty\n\ty\n\ty\n\t- a\n\t- b', { keep: true });
