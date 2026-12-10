@@ -177,6 +177,9 @@ const COMMANDS = new Set([
   // The status-bar „human-review" click: serves this window's review when nothing does,
   // then opens the page — so it can be exercised without anybody's mouse.
   'victor-vsc.humanReviewStatus',
+  // Ctrl+Space (Copilot ghost text on request) at the cursor of this window — so an agent
+  // can check it reaches Copilot's completions provider without taking the keyboard.
+  'victor-vsc.copilotInvoke',
 ]);
 
 /** What `/command` will run on a folder or file, named by `&uri=` — never without one.

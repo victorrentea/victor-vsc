@@ -137,10 +137,14 @@ async function invoke() {
     // (`copilot-nes`, groupId „nes”), care îl exclude pe ăsta (`excludes: ["completions"]`)
     // și care la capăt de rând de obicei n-are nicio „editare” de propus — Ctrl+Space
     // trimitea cereri reușite și nu se vedea nimic (logurile din 10 dec 2026, 08:52).
+    // Id-ul se compară EXACT cu `ProviderId.toStringWithoutVersion()`, pe care VS Code îl
+    // face din `ExtensionIdentifier.toKey` — adică LITERE MICI: `github.copilot-chat`, nu
+    // `GitHub.copilot-chat`. Un id care nu se potrivește nu dă eroare: trigger-ul cade în
+    // tăcere pe toți providerii, deci tot pe NES (logurile din 10 dec 2026, 11:51).
     // Fără nimic de propus, VS Code spune „No inline suggestion available” — altfel
     // bula doar ar dispărea și n-ai ști dacă a mers.
     await vscode.commands.executeCommand('editor.action.inlineSuggest.trigger', {
-      providerId: 'GitHub.copilot-chat:completions',
+      providerId: 'github.copilot-chat:completions',
       showNoResultNotification: true,
     });
   } finally {
