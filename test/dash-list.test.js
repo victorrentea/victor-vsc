@@ -52,3 +52,40 @@ test('the manifest wires both halves to plain text only', () => {
     assert.ok(key.when.includes(clause), clause);
   }
 });
+
+const { isItemStart, isInItem, continuationIndent } = require('../dash-list');
+
+test('Tab indents the item when the cursor sits right after the marker, as in Word', () => {
+  assert.ok(isItemStart('- ', 2), 'empty item');
+  assert.ok(isItemStart('  - milk', 4), 'before the text of a filled item');
+  assert.ok(isItemStart('\t-  milk', 4));
+  assert.ok(!isItemStart('-  milk', 2), 'still inside the spaces after the marker');
+  assert.ok(!isItemStart('- milk', 3), 'inside the text: Tab stays a tab');
+  assert.ok(!isItemStart('- milk', 1), 'right after the minus, before the space');
+  assert.ok(!isItemStart('milk', 0));
+  assert.ok(!isItemStart('  ', 2));
+});
+
+test('Shift+Enter continues the item on a line aligned under its text', () => {
+  assert.ok(isInItem('- milk', 6));
+  assert.ok(isInItem('  - ', 4));
+  assert.ok(!isInItem('- milk', 1), 'cursor on the marker');
+  assert.ok(!isInItem('milk - eggs', 11));
+  assert.strictEqual(continuationIndent('- milk'), '  ');
+  assert.strictEqual(continuationIndent('    - milk'), '      ');
+  assert.strictEqual(continuationIndent('\t-\tmilk'), '\t \t');
+});
+
+test('Tab and Shift+Enter are bound only on their context keys, in plain text', () => {
+  const keys = manifest.contributes.keybindings;
+  const tab = keys.find(k => k.command === 'victor-vsc.indentDashItem');
+  assert.strictEqual(tab.key, 'tab');
+  for (const clause of ['editorLangId == plaintext', 'victorVsc.dashItemStart', '!suggestWidgetVisible', '!inlineSuggestionVisible', '!inSnippetMode']) {
+    assert.ok(tab.when.includes(clause), clause);
+  }
+  const shift = keys.find(k => k.command === 'victor-vsc.continueDashItem');
+  assert.strictEqual(shift.key, 'shift+enter');
+  for (const clause of ['editorLangId == plaintext', 'victorVsc.dashItem ', '!inChatInput']) {
+    assert.ok(shift.when.includes(clause), clause);
+  }
+});
