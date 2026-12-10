@@ -5,21 +5,22 @@ const path = require('path');
 // Ctrl+Space în text simplu / Markdown = o sugestie Copilot (ghost text) la cerere,
 // deși `github.copilot.enable` le ține oprite acolo ca să nu apară singure la tastare.
 //
-// De ce nu ajunge `editor.action.inlineSuggest.trigger` singur: Copilot-ul integrat
-// (unificat cu NES, 0.77) citește `github.copilot.enable` în
-// `_provideInlineCompletionItems` și iese cu „inline edits disabled” pentru limba
-// oprită, ORICARE ar fi `triggerKind` — și Invoke, nu doar Automatic. Deci cererea
-// explicită se pierdea în tăcere (10 dec 2026).
+// Copilot-ul integrat (0.77, unificat cu NES) are doi provideri de inline completions:
+// - NES (`copilot-nes`, groupId „nes”): citește `github.copilot.enable` și iese pentru o
+//   limbă oprită ORICARE ar fi `triggerKind`; în plus îl exclude pe celălalt
+//   (`excludes: ["completions"]`), deci un trigger simplu ajunge doar la el;
+// - Ghost (gpt-41-copilot, groupId „completions”): verifică limba DOAR la cererile
+//   automate — una explicită (Invoke) trece și pe o limbă oprită.
+// Deci trigger-ul cere numai providerul Ghost, pe id, și setarea rămâne neatinsă.
+// Verificat cap-coadă pe 10 dec 2026, cu `plaintext: false`, într-un Untitled cu fereastra
+// în față: ghost text în ~0,5 s. Atenție când testezi din fundal: cu editorul fără focus
+// VS Code oprește sugestia la blur (`stop("automatic")`), deci nu se vede nimic.
 //
-// Așa că pornim limba doar cât ține o sugestie: setarea globală primește
-// `<limbă>: true`, apoi trigger-ul; la prima editare (Tab = acceptă, sau o tastă),
-// la prima mișcare a cursorului, la schimbarea editorului sau după 30 s, valoarea
-// de dinainte revine. Ce era de restaurat stă și în `globalState`, ca un Reload /
-// crash în fereastra aia de timp să nu lase limba pornită pe vecie.
+// Până pe 10 dec 2026 comanda pornea limba în setarea globală cât ținea o sugestie;
+// `PENDING` e urma rămasă în `globalState`, și o curățăm la activare.
 const SECTION = 'github.copilot';
 const KEY = 'enable';
 const PENDING = 'victorVsc.copilotInvoke.pending';
-const WINDOW_MS = 30_000;
 
 // Cât lucrează Copilot: o bulă rotundă lângă cursor, cu fața Copilot (glifa `copilot`,
 // U+EC1E din codicon.ttf, em 300, y în sus) și un arc care se învârte (SMIL, merge și
@@ -37,7 +38,6 @@ const SPINNER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${SPINNER_SI
 const SPINNER_CSS = 'none; position: absolute; top: 50%; transform: translateY(-50%); margin-left: 3px; z-index: 20; pointer-events: none; line-height: 0;';
 
 let context;
-let armed; // { disposables, timer }
 let spinnerType;
 let spinnerFile;
 
@@ -76,26 +76,13 @@ function showSpinner(editor) {
   return hide;
 }
 
-function enableMap() {
-  const inspected = vscode.workspace.getConfiguration(SECTION).inspect(KEY);
-  return { ...(inspected?.globalValue || {}) };
-}
-
-function isEnabledFor(lang) {
-  const map = vscode.workspace.getConfiguration(SECTION).get(KEY) || {};
-  return map[lang] ?? map['*'] ?? false;
-}
-
-async function restore() {
-  if (armed) {
-    clearTimeout(armed.timer);
-    armed.disposables.forEach((d) => d.dispose());
-    armed = undefined;
-  }
+/** Pune la loc limba pornită de versiunea veche a comenzii, dacă a rămas pornită. */
+async function restoreLegacy() {
   const pending = context.globalState.get(PENDING);
   if (!pending) return;
   await context.globalState.update(PENDING, undefined);
-  const map = enableMap();
+  const inspected = vscode.workspace.getConfiguration(SECTION).inspect(KEY);
+  const map = { ...(inspected?.globalValue || {}) };
   if (pending.had) map[pending.lang] = pending.prev;
   else delete map[pending.lang];
   await vscode.workspace.getConfiguration(SECTION).update(KEY, map, vscode.ConfigurationTarget.Global);
@@ -104,31 +91,6 @@ async function restore() {
 async function invoke() {
   const editor = vscode.window.activeTextEditor;
   if (!editor) return;
-  const lang = editor.document.languageId;
-
-  if (!context.globalState.get(PENDING) && !isEnabledFor(lang)) {
-    const map = enableMap();
-    await context.globalState.update(PENDING, {
-      lang,
-      had: Object.prototype.hasOwnProperty.call(map, lang),
-      prev: map[lang],
-    });
-    map[lang] = true;
-    await vscode.workspace.getConfiguration(SECTION).update(KEY, map, vscode.ConfigurationTarget.Global);
-  }
-
-  if (context.globalState.get(PENDING) && !armed) {
-    const doc = editor.document;
-    const done = () => { restore(); };
-    armed = {
-      timer: setTimeout(done, WINDOW_MS),
-      disposables: [
-        vscode.workspace.onDidChangeTextDocument((e) => { if (e.document === doc && e.contentChanges.length) done(); }),
-        vscode.window.onDidChangeTextEditorSelection((e) => { if (e.textEditor.document === doc) done(); }),
-        vscode.window.onDidChangeActiveTextEditor(done),
-      ],
-    };
-  }
 
   const hideSpinner = showSpinner(editor);
   try {
@@ -156,11 +118,9 @@ function register(ctx) {
   context = ctx;
   spinnerType = vscode.window.createTextEditorDecorationType({});
   ctx.subscriptions.push(spinnerType);
-  // Rămas de la o fereastră închisă cu sugestia încă deschisă.
-  restore();
+  restoreLegacy();
   ctx.subscriptions.push(
     vscode.commands.registerCommand('victor-vsc.copilotInvoke', invoke),
-    { dispose: () => { restore(); } },
   );
 }
 
