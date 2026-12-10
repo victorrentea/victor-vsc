@@ -37,18 +37,90 @@ const SPINNER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${SPINNER_SI
   + `<path fill="#dfe1e5" transform="translate(5.5 5.5) scale(0.0433) matrix(1 0 0 -1 0 300)" d="${COPILOT_FACE}"/></svg>`;
 const SPINNER_CSS = 'none; position: absolute; top: 50%; transform: translateY(-50%); margin-left: 3px; z-index: 20; pointer-events: none; line-height: 0;';
 
+// „N-am nimic de spus”: aceeași bulă, fără arcul care se învârte, cu ochii Copilot închiși
+// (fața fără primele două sub-căi, care sunt ochii, plus două liniuțe în locul lor), și
+// care se stinge singură (`victor-copilot-nothing` din `vscode-patch/workbench.css`; o
+// animație CSS pornește din nou la fiecare decorație nouă, una SMIL dintr-o imagine din
+// cache ar fi putut porni deja stinsă). Altfel n-ai ști dacă a mers: VS Code anunță
+// „No inline suggestion available” într-un toast, iar în Do Not Disturb toast-ul nu apare.
+const FACE_NO_EYES = COPILOT_FACE.replace(/^(M[^M]*Z)(M[^M]*Z)/, '');
+const NOTHING_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${SPINNER_SIZE}" height="${SPINNER_SIZE}" viewBox="0 0 24 24">`
+  + '<circle cx="12" cy="12" r="11" fill="#2b2d30"/>'
+  + '<circle cx="12" cy="12" r="10" fill="none" stroke="#4e5157" stroke-width="2"/>'
+  + `<path fill="#9da0a6" transform="translate(5.5 5.5) scale(0.0433) matrix(1 0 0 -1 0 300)" d="${FACE_NO_EYES}"/>`
+  + '<path d="M10.1 14.3h1.1M12.8 14.3h1.1" stroke="#9da0a6" stroke-width="0.9" stroke-linecap="round"/></svg>';
+const NOTHING_MS = 2600;
+const NOTHING_CSS = SPINNER_CSS + ' animation: victor-copilot-nothing 2.4s ease-in forwards;';
+
 let context;
 let spinnerType;
-let spinnerFile;
+const icons = {};
 
-function spinnerUri() {
-  if (!spinnerFile) {
+function iconUri(name, svg) {
+  if (!icons[name]) {
     const dir = context.globalStorageUri.fsPath;
     fs.mkdirSync(dir, { recursive: true });
-    spinnerFile = path.join(dir, 'copilot-spinner.svg');
-    fs.writeFileSync(spinnerFile, SPINNER_SVG);
+    icons[name] = path.join(dir, name);
+    fs.writeFileSync(icons[name], svg);
   }
-  return vscode.Uri.file(spinnerFile);
+  return vscode.Uri.file(icons[name]);
+}
+const spinnerUri = () => iconUri('copilot-spinner.svg', SPINNER_SVG);
+const nothingUri = () => iconUri('copilot-nothing.svg', NOTHING_SVG);
+
+// Se vede ghost text-ul? API-ul de extensii n-are cum să afle (cheia `inlineSuggestionVisible`
+// nu se poate citi), dar `vscode-patch/workbench.js` vede DOM-ul: ține un long-poll pe
+// `victor-vsc.nextGhostProbe` (puntea `__vicCommands`, apply.sh 3k), iar la o cerere caută
+// ghost text în editorul cu focus și răspunde prin `victor-vsc.ghostProbeResult`.
+// Fără răspuns în timp util (patch-ul lipsește, fereastra nu e în față) = nu știm, deci tăcem.
+let probeSeq = 0;
+let probeWaiters = [];
+const probeAnswers = new Map();
+
+function nextGhostProbe(seq) {
+  if (seq !== probeSeq) return probeSeq;
+  return new Promise((resolve) => {
+    const done = () => { clearTimeout(t); resolve(probeSeq); };
+    const t = setTimeout(() => { probeWaiters = probeWaiters.filter((w) => w !== done); resolve(probeSeq); }, 25_000);
+    probeWaiters.push(done);
+  });
+}
+
+/** true = se vede ghost text, false = nu se vede, undefined = n-a răspuns nimeni. */
+function askGhostVisible(timeoutMs = 900) {
+  const seq = ++probeSeq;
+  for (const w of probeWaiters.splice(0)) w();
+  return new Promise((resolve) => {
+    const t = setTimeout(() => { probeAnswers.delete(seq); resolve(undefined); }, timeoutMs);
+    probeAnswers.set(seq, (visible) => { clearTimeout(t); resolve(!!visible); });
+  });
+}
+
+function ghostProbeResult(seq, visible) {
+  const answer = probeAnswers.get(seq);
+  probeAnswers.delete(seq);
+  answer?.(visible);
+}
+
+/** Bula cu ochii închiși, care se stinge; pleacă și ea la prima tastă / mișcare. */
+function showNothing(editor) {
+  const at = editor.selection.active;
+  editor.setDecorations(spinnerType, [{
+    range: new vscode.Range(at, at),
+    renderOptions: { before: { contentIconPath: nothingUri(), width: `${SPINNER_SIZE}px`, height: `${SPINNER_SIZE}px`, textDecoration: NOTHING_CSS } },
+  }]);
+  const subs = [];
+  const hide = () => {
+    clearTimeout(timer);
+    subs.forEach((d) => d.dispose());
+    editor.setDecorations(spinnerType, []);
+  };
+  const timer = setTimeout(hide, NOTHING_MS);
+  subs.push(
+    vscode.workspace.onDidChangeTextDocument((e) => { if (e.document === editor.document && e.contentChanges.length) hide(); }),
+    vscode.window.onDidChangeTextEditorSelection((e) => { if (e.textEditor === editor) hide(); }),
+    vscode.window.onDidChangeActiveTextEditor(hide),
+  );
 }
 
 /** Arată bula pe cursorul editorului; întoarce funcția care o ascunde (o singură dată). */
@@ -93,6 +165,7 @@ async function invoke() {
   if (!editor) return;
 
   const hideSpinner = showSpinner(editor);
+  let asked = false;
   try {
     // Doar providerul de COMPLETARE al Copilot (ghost text, gpt-41-copilot). Fără
     // `providerId`, cu „next edit suggestions” pornit, cererea o primea doar NES
@@ -109,9 +182,15 @@ async function invoke() {
       providerId: 'github.copilot-chat:completions',
       showNoResultNotification: true,
     });
+    asked = true;
   } finally {
     hideSpinner();
   }
+  if (!asked) return;
+  // Trigger-ul se întoarce după răspunsul providerului; ghost text-ul se desenează în
+  // cadrul următor, de-aia workbench.js se uită după o clipă.
+  const visible = await askGhostVisible();
+  if (visible === false && vscode.window.activeTextEditor === editor) showNothing(editor);
 }
 
 function register(ctx) {
@@ -121,6 +200,8 @@ function register(ctx) {
   restoreLegacy();
   ctx.subscriptions.push(
     vscode.commands.registerCommand('victor-vsc.copilotInvoke', invoke),
+    vscode.commands.registerCommand('victor-vsc.nextGhostProbe', nextGhostProbe),
+    vscode.commands.registerCommand('victor-vsc.ghostProbeResult', ghostProbeResult),
   );
 }
 

@@ -288,6 +288,41 @@ const VICTOR_WATCH = false;   // apply.sh --watch pune true, pentru iterat pe CS
     noteTipPoll();
   }
 
+  // Ctrl+Space (copilot-invoke.js): după ce Copilot a răspuns, extensia întreabă dacă se
+  // vede ghost text — API-ul ei n-are cum să afle, noi vedem DOM-ul. Long-poll pe
+  // `victor-vsc.nextGhostProbe` (puntea `__vicCommands`, apply.sh 3k); la o cerere ne uităm
+  // după un cadru în editorul cu focus și răspundem cu `victor-vsc.ghostProbeResult`.
+  // Dacă nu răspundem, extensia nu arată nimic, deci un selector rupt după un update nu
+  // minte „nimic de spus”, doar tace.
+  let ghostProbeLoop = false;
+  function ghostTextVisible() {
+    const ed = document.querySelector('.part.editor .monaco-editor.focused')
+      || document.querySelector('.part.editor .editor-group-container.active .monaco-editor');
+    return !!ed?.querySelector('.ghost-text-decoration, .ghost-text-decoration-preview, .ghost-text');
+  }
+  async function ghostProbePoll() {
+    let seq = -1;
+    while (globalThis.__vicCommands) {
+      try {
+        const r = await globalThis.__vicCommands.executeCommand('victor-vsc.nextGhostProbe', seq);
+        if (typeof r !== 'number') throw new Error('no probe');
+        if (seq !== -1 && r !== seq) {
+          await new Promise((res) => setTimeout(res, 120));
+          globalThis.__vicCommands.executeCommand('victor-vsc.ghostProbeResult', r, ghostTextVisible()).catch(() => {});
+        }
+        seq = r;
+      } catch {
+        await new Promise((res) => setTimeout(res, 2000)); // extension host-ul repornește
+      }
+    }
+    ghostProbeLoop = false;
+  }
+  function ensureGhostProbe() {
+    if (ghostProbeLoop || !globalThis.__vicCommands) return;
+    ghostProbeLoop = true;
+    ghostProbePoll();
+  }
+
   // Collapse All / Expand All lângă semafoare, doar în Vic Presentation: pentru
   // notițele indentate (titlu → puncte → sub-puncte). Comenzile le rulează
   // intrările de status bar din presentation.js (`editor.foldAll` /
@@ -1185,6 +1220,7 @@ const VICTOR_WATCH = false;   // apply.sh --watch pune true, pentru iterat pe CS
       ensureNotesBox();
       ensureNotesFilter();
       ensureNoteTips();
+      ensureGhostProbe();
       ensureFoldButtons();
       ensureUpdateWithAi();
       installPanelSidebarSync();
@@ -1247,6 +1283,53 @@ const VICTOR_WATCH = false;   // apply.sh --watch pune true, pentru iterat pe CS
     chatWheelAcc = 0;
     commands.executeCommand('victor-vsc.chatZoom', dir).catch(() => {});
   }, { capture: true, passive: false });
+
+  // HUD-ul cu tokenii selecției, fix în mijlocul editorului activ.
+  //
+  // Contorul de tokeni (fork-ul `LLM-Token-Counter-VSCode`) desenează bula lângă cursor
+  // ca decorație în text. Când cursorul nu e pe ecran sau selecția acoperă tot ecranul,
+  // o decorație n-are unde sta fix: e ancorată pe un rând, deci merge cu scroll-ul și
+  // sare între rândurile împachetate. Atunci contorul pune eticheta („3.2k tok”) în
+  // textul intrării ascunse `…gpt-token-counter-live.hud`, iar aici o arătăm mare,
+  // peste editor, centrată pe cutia grupului activ. Intrarea dispare ⇒ HUD-ul dispare.
+  // Clawd e același desen ca în `build-flower-font.py`: un pixel = 1 coloană × 2 rânduri.
+  const HUD_ITEM = '.part.statusbar .statusbar-item[id="victorrentea.gpt-token-counter-live.hud"]';
+  const CLAWD = ['...############...', '...##.######.##...', '.################.', '...############...', '....#.#....#.#....'];
+  let hudEl = null;
+  let hudLabel = '';
+  function clawdSvg() {
+    const rects = [];
+    CLAWD.forEach((row, r) => {
+      for (const m of row.matchAll(/#+/g)) rects.push(`<rect x="${m.index}" y="${r * 2}" width="${m[0].length}" height="2"/>`);
+    });
+    return `<svg viewBox="0 0 18 10" width="72" height="40" fill="#D97757" shape-rendering="crispEdges">${rects.join('')}</svg>`;
+  }
+  function syncTokenHud() {
+    const node = document.querySelector(HUD_ITEM + ' a.statusbar-item-label') || document.querySelector(HUD_ITEM);
+    const label = node ? node.textContent.trim() : '';
+    const box = label && (document.querySelector('.part.editor .editor-group-container.active .editor-container')
+                       || document.querySelector('.part.editor .editor-container'));
+    if (!box) {
+      if (hudEl) hudEl.style.display = 'none';
+      return;
+    }
+    if (!hudEl) {
+      hudEl = document.createElement('div');
+      hudEl.className = 'victor-token-hud';
+      hudEl.innerHTML = clawdSvg() + '<span></span>';
+      document.body.appendChild(hudEl);
+    }
+    if (label !== hudLabel) {
+      hudLabel = label;
+      hudEl.querySelector('span').textContent = label;
+    }
+    const r = box.getBoundingClientRect();
+    hudEl.style.left = `${r.left + r.width / 2}px`;
+    hudEl.style.top = `${r.top + r.height / 2}px`;
+    hudEl.style.display = 'flex';
+  }
+  // Un singur querySelector pe un id, la 120 ms — la fel de ieftin ca bucla caret-ului.
+  setInterval(() => { try { syncTokenHud(); } catch { /* nu stricăm workbench-ul */ } }, 120);
 
   // NU pune aici un MutationObserver pe document: workbench-ul mută DOM-ul de mii
   // de ori pe secundă când merg terminalele, iar callback-ul îneacă UI-ul.

@@ -437,7 +437,8 @@
 .part.statusbar .statusbar-item[id="victorrentea.victor-vsc.termout"],
 .part.statusbar .statusbar-item[id="victorrentea.victor-vsc.notesearch"],
 .part.statusbar .statusbar-item[id="victorrentea.victor-vsc.notesfilter"],
-.part.statusbar .statusbar-item[id="victorrentea.victor-vsc.wmfolder"] {
+.part.statusbar .statusbar-item[id="victorrentea.victor-vsc.wmfolder"],
+.part.statusbar .statusbar-item[id="victorrentea.gpt-token-counter-live.hud"] {
   display: none;
 }
 
@@ -789,3 +790,32 @@
 .victor-note-tip pre { margin: 0; font: inherit; line-height: 1.4; white-space: pre; overflow: hidden; }
 .victor-note-tip pre div { overflow: hidden; text-overflow: ellipsis; }
 .victor-note-tip .none { font-style: italic; opacity: 0.6; }
+
+/* Ctrl+Space fără sugestie (copilot-invoke.js): bula cu ochii închiși stă o clipă, apoi se
+   stinge. Pe `::before`-ul decorației; pornește din nou la fiecare decorație nouă. */
+@keyframes victor-copilot-nothing {
+  0%, 45% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* HUD-ul cu tokenii selecției (workbench.js, syncTokenHud): mare, fix în mijlocul
+   editorului activ, cât timp cursorul nu e pe ecran sau selecția acoperă tot ecranul.
+   Nu prinde mouse-ul, ca să poți selecta/scrolla prin el. */
+.victor-token-hud {
+  position: fixed;
+  z-index: 2500;
+  transform: translate(-50%, -50%);
+  display: none;
+  align-items: center;
+  gap: 22px;
+  padding: 22px 36px;
+  border-radius: 22px;
+  background: rgba(43, 45, 48, 0.94);
+  border: 1px solid #5a5d63;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+  color: #dfe1e5;
+  font: 600 52px/1 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+  letter-spacing: -0.5px;
+  white-space: nowrap;
+  pointer-events: none;
+}
