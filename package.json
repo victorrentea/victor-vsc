@@ -3,7 +3,7 @@
   "publisher": "victorrentea",
   "displayName": "Victor VSC",
   "description": "IntelliJ-flavoured VS Code: expui icon theme, IntelliJ New UI colours, status-bar breadcrumb + problems + tools button, Markdown preview zoom, and a Claude terminal profile",
-  "version": "0.0.256",
+  "version": "0.0.258",
   "engines": {
     "vscode": "^1.70.0"
   },
@@ -409,6 +409,11 @@
     ],
     "commands": [
       {
+        "command": "victor-vsc.copilotInvoke",
+        "title": "Copilot Suggestion Here (even where completions are off)",
+        "category": "Victor"
+      },
+      {
         "command": "victor-vsc.chatZoomReset",
         "title": "Reset Chat Text Size",
         "category": "Victor"
@@ -544,7 +549,7 @@
         "when": "editorTextFocus && !editorReadonly && editorLangId == plaintext && victorVsc.dashItemEmpty && !editorHasMultipleSelections && !suggestWidgetVisible && !inSnippetMode && !inChatInput"
       },
       {
-        "command": "editor.action.inlineSuggest.trigger",
+        "command": "victor-vsc.copilotInvoke",
         "key": "ctrl+space",
         "when": "editorTextFocus && !editorReadonly && editorLangId =~ /^(plaintext|markdown)$/ && !suggestWidgetVisible && !inChatInput"
       },

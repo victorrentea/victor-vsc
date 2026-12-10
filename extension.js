@@ -26,6 +26,7 @@ const watermark = require('./watermark');
 const copilotSessions = require('./copilot-sessions');
 const chatZoom = require('./chat-zoom');
 const dashList = require('./dash-list');
+const copilotInvoke = require('./copilot-invoke');
 
 const SEP = '  ›  ';
 
@@ -421,6 +422,7 @@ function activate(context) {
   chatZoom.register(context);
   // Enter pe un rând `- ` dintr-un fișier text continuă lista; pe un item gol o închide. Vezi dash-list.js.
   dashList.register(context);
+  copilotInvoke.register(context);
 
   // „Update with AI", în stânga butonului albastru de update: pornește update-ul
   // VS Code-ului și lasă un marker după care, la repornire, reaplică singur
