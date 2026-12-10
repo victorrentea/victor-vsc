@@ -3,7 +3,7 @@
   "publisher": "victorrentea",
   "displayName": "Victor VSC",
   "description": "IntelliJ-flavoured VS Code: expui icon theme, IntelliJ New UI colours, status-bar breadcrumb + problems + tools button, Markdown preview zoom, and a Claude terminal profile",
-  "version": "0.0.268",
+  "version": "0.0.269",
   "engines": {
     "vscode": "^1.70.0"
   },
@@ -310,6 +310,9 @@
           "editorLineNumber.activeForeground": "#FFFFFF",
           "editor.findMatchBackground": "#00000000",
           "editor.findMatchBorder": "#F0A030",
+          "editor.wordHighlightBackground": "#9BAB9533",
+          "editor.wordHighlightTextBackground": "#9BAB9533",
+          "editor.wordHighlightStrongBackground": "#C86F7733",
           "titleBar.activeBackground": "#2B2D30",
           "titleBar.inactiveBackground": "#2B2D30",
           "activityBar.background": "#2B2D30",

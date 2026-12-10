@@ -28,6 +28,18 @@ text închis `#1F1F1F` — iar potrivirea curentă e chiar selecția. Cutia opac
 transparent și potrivirea are doar o ramă portocalie (`#F0A030`, în familia portocaliului
 celorlalte potriviri): dedesubt se vede dunga de token sau selecția albastră, după caz.
 
+## Word highlight translucid (tema dark)
+
+Aceeași capcană, a doua oară (10 dec 2026): selectai o bucată dintr-un identificator, iar
+textul selectat ieșea aproape negru pe gri. Gri-ul era `editor.wordHighlightBackground`
+din Islands Dark (`#373B39`, opac) — aparițiile simbolului de sub cursor, adică exact
+cuvântul selectat. VS Code desenează decorațiile sortate după `zIndex`, apoi după
+`className`: dunga de token (`ced-…`) se pictează prima, `wordHighlight*` peste ea și o
+acoperă, dar culoarea textului (`#1F1F1F`) a dungii rămâne. Acum toate trei
+(`wordHighlight`, `…Text`, `…Strong`) sunt aceleași culori la alpha 20% (`#9BAB9533`,
+`#C86F7733`): pe fundalul editorului (`#1E1F22`) dau exact `#373B39` / `#402F33` de
+dinainte, iar peste dungă o nuanțează doar (`#B2CCEA`), deci textul închis se citește.
+
 ## Activity bar
 
 Măsurat din stripul IntelliJ: butonul selectat e un pătrat plin `#D9D9DB`
