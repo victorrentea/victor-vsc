@@ -28,6 +28,16 @@ text închis `#1F1F1F` — iar potrivirea curentă e chiar selecția. Cutia opac
 transparent și potrivirea are doar o ramă portocalie (`#F0A030`, în familia portocaliului
 celorlalte potriviri): dedesubt se vede dunga de token sau selecția albastră, după caz.
 
+## Dungile de tokeni pe dark: două albastre, textul neatins
+
+Din 11 dec 2026, pe o temă dark, `gpt-token-counter-live` nu mai pune dungile deschise
+(albastru/galben, cu text inversat la `#1F1F1F`). În locul lor sunt două albastre închise și
+apropiate, `#1E3A6E` / `#2A5190`, iar culoarea textului nu se mai atinge: albul rămâne alb și
+culorile de sintaxă rămân. Galbenul lângă albastru obosea ochii și textul de dedesubt se citea
+greu. Pe temele light dungile sunt cele deschise de dinainte. Secțiunile de mai sus și de mai jos
+explică de ce text închis pe dunga deschisă cerea ramă la Find și word highlight translucid. Pe
+dark capcana a dispărut, dar setările rămân, fiindcă sunt corecte în ambele cazuri.
+
 ## Word highlight translucid (tema dark)
 
 Aceeași capcană, a doua oară (10 dec 2026): selectai o bucată dintr-un identificator, iar
