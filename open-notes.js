@@ -40,7 +40,9 @@ const path = require('path');
 const os = require('os');
 const { fold } = require('./note-search');
 
-const BACKUPS = path.join(os.homedir(), 'Library', 'Application Support', 'Code', 'Backups');
+// Backup-urile hot exit ale ACESTEI instanțe: lângă `User/globalStorage` (setat la `register`), ca un
+// VS Code de probă, cu alt user-data-dir, să nu citească notițele celui adevărat.
+let BACKUPS = path.join(os.homedir(), 'Library', 'Application Support', 'Code', 'Backups');
 
 // ── partea pură ───────────────────────────────────────────────────────────────
 
@@ -141,7 +143,7 @@ function readBackups() {
           }
           if (!entry.uri) continue;
           const prev = out.get(entry.uri);
-          if (!prev || prev.mtimeMs < entry.mtimeMs) out.set(entry.uri, { mtimeMs: entry.mtimeMs, lines: entry.lines, head: entry.head });
+          if (!prev || prev.mtimeMs < entry.mtimeMs) out.set(entry.uri, { mtimeMs: entry.mtimeMs, lines: entry.lines, head: entry.head, path: p });
         } catch (_) { /* backup șters între readdir și stat */ }
       }
     }
@@ -467,6 +469,7 @@ async function closeNote(uri) {
 }
 
 function register(context) {
+  if (context.globalStorageUri) BACKUPS = path.resolve(context.globalStorageUri.fsPath, '..', '..', '..', 'Backups');
   stamps = context.workspaceState.get(STAMPS_KEY, {});
   closed = context.workspaceState.get(CLOSED_KEY, []);
   let saveTimer = null;
@@ -615,4 +618,4 @@ function register(context) {
 /** Când a fost editată ultima oară notița (ștampila proprie), sau 0. Pentru `/note-search`. */
 function stampOf(key) { return stamps[key] || 0; }
 
-module.exports = { register, rememberClosed, backupUri, countLines, linesCell, whenCell, sortNotes, previewLines, isSessionNote, stampOf };
+module.exports = { register, rememberClosed, backupUri, countLines, linesCell, whenCell, sortNotes, previewLines, isSessionNote, stampOf, readBackups, isEmptyWindow };

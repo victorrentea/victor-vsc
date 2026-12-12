@@ -52,32 +52,23 @@ function search(docs, query, { maxHitsPerDoc = 5 } = {}) {
 }
 
 /**
- * Partea pură a lui `GET /note-search` (Victor Search, ⌘Space pe Mac): aceleași reguli ca
- * `search` — nu o a doua potrivire — dar rezultatul e o listă plată de RÂNDURI, cele mai bune
- * întâi: liniile care au toate cuvintele înaintea potrivirilor împrăștiate prin notiță, apoi
- * cele cu mai multe cuvinte; la egalitate, notița editată mai recent, apoi cea deschisă, apoi
- * ordinea din notiță. Ultimul cuvânt tastat pe jumătate se potrivește deja: `search` caută
- * fragmente, nu cuvinte întregi. `docs` = [{ key, label, text, modified?, saved?, session?, open? }].
+ * Partea pură a lui `GET /note-search` (Victor Search, ⌘Space pe Mac): exact ce arată căsuța
+ * de aici — `search`, nu o a doua potrivire și nu altă ordine — ca listă de GRUPURI: notița
+ * (antetul), liniile ei potrivite (cele cu mai multe cuvinte întâi, apoi în ordinea din notiță,
+ * cel mult 5), primul ei rând (detaliul din QuickPick) și linkurile ei (rândurile `• https://…`).
+ * `docs` = [{ key, label, text, modified?, saved?, session?, open? }]; `k` = câte notițe.
  */
-function searchRows(docs, query, { k = 20, perDoc = 3 } = {}) {
-  const words = terms(query);
-  if (!words.length) return [];
+function searchGroups(docs, query, { k = 50, perDoc = 5 } = {}) {
   const byKey = new Map(docs.map((d) => [d.key, d]));
-  const rows = [];
-  for (const r of search(docs, query, { maxHitsPerDoc: perDoc })) {
+  return search(docs, query, { maxHitsPerDoc: perDoc }).slice(0, Math.max(1, k)).map((r) => {
     const doc = byKey.get(r.key);
-    for (const h of r.hits) {
-      if (!h.text.trim()) continue;
-      rows.push({
-        note: r.label, uri: r.key, line: h.line, text: h.text.trim().slice(0, 300),
-        saved: !!doc.saved, session: !!doc.session, modified: doc.modified || null,
-        open: doc.open !== false, all: h.score === words.length, score: h.score,
-      });
-    }
-  }
-  rows.sort((a, b) => (b.all - a.all) || (b.score - a.score) || ((b.modified || 0) - (a.modified || 0))
-    || (b.open - a.open) || a.note.localeCompare(b.note) || (a.line - b.line));
-  return rows.slice(0, Math.max(1, k)).map(({ all, score, ...row }) => row);
+    return {
+      note: r.label, uri: r.key, saved: !!doc.saved, session: !!doc.session, modified: doc.modified || null,
+      open: doc.open !== false, first: firstLine(doc.text).slice(0, 300),
+      hits: r.hits.map((h) => ({ line: h.line, text: (h.text.trim() || '(empty line)').slice(0, 300) })),
+      urls: urls(doc.text),
+    };
+  });
 }
 
 /** Taburile text din fereastră, cu textul lor. Un untitled restaurat din backup se încarcă abia
@@ -187,9 +178,9 @@ async function noteDocs(now = Date.now()) {
 
 /** Răspunsul lui `GET /note-search?q=…&k=…`. */
 async function rows(query, k) {
-  if (!isNotesWindow()) return { ok: true, notes: false, rows: [] };
+  if (!isNotesWindow()) return { ok: true, notes: false, groups: [] };
   const docs = await noteDocs();
-  return { ok: true, notes: true, count: docs.length, words: terms(query), rows: searchRows(docs, query, { k }) };
+  return { ok: true, notes: true, count: docs.length, words: terms(query), groups: searchGroups(docs, query, { k }) };
 }
 
 /** `POST /note-reveal` { uri, line }: tab-ul în față, caret-ul pe linia aia (0-based), centrată,
@@ -313,4 +304,4 @@ function register(context) {
   context.subscriptions.push(item);
 }
 
-module.exports = { register, search, searchRows, rows, revealAt, fold, urls };
+module.exports = { register, search, searchGroups, rows, revealAt, fold, urls, firstLine, isNotesWindow };

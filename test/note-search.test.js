@@ -36,45 +36,49 @@ test('linkurile ies o dată fiecare, fără punctuația de după', () => {
     ['https://dora.dev/guides/dora-metrics/', 'https://claude.ai/artifact/Kx']);
 });
 
-// ── searchRows: rândurile lui `GET /note-search` (Victor Search) ─────────────────────────────
-const { searchRows } = require('../note-search');
+// ── searchGroups: răspunsul lui `GET /note-search` (Victor Search) ───────────────────────────
+// Aceleași cazuri sunt și în victor-mac (`NoteSearchCoreTests`), pe portul Swift al lui `search`:
+// cine schimbă regulile aici le schimbă și acolo.
+const { searchGroups } = require('../note-search');
 
 const notes = [
-  { key: 'untitled:Untitled-130', label: 'Untitled-130', modified: 300, saved: false, session: false,
+  { key: 'untitled:Untitled-130', label: '=== AI ROI ?', modified: 300, saved: false, session: false,
     text: '=== AI ROI ?\nhttps://dora.dev/guides/dora-metrics/\n- Adoption % de bug report\n- ROI: bug rate' },
-  { key: 'untitled:Untitled-102', label: 'Untitled-102', modified: 900, saved: false, session: false,
+  { key: 'untitled:Untitled-102', label: '=== Cum definim', modified: 900, saved: false, session: false,
     text: '=== Cum definim rezultatele vizibile dupa adopția AI?\n  ✅ DORA\n- bug rate si ROI' },
   { key: 'file:///d/%23%23%23sesiuni/2026-12-10/notes.txt', label: 'notes.txt', modified: 500, saved: true, session: true,
     text: 'Kent Beck\n90% din skilluri\nroi\nbug' },
 ];
 
-test('rânduri plate: cele cu toate cuvintele întâi, apoi notița editată mai recent', () => {
-  const r = searchRows(notes, 'roi bug');
-  assert.deepStrictEqual(r.slice(0, 2).map((x) => [x.note, x.line]), [['Untitled-102', 2], ['Untitled-130', 3]]);
-  // potrivirile împrăștiate (un cuvânt pe linie) vin după; între ele, tot cea mai recentă notiță întâi
-  assert.deepStrictEqual(r.slice(2).map((x) => x.note), ['notes.txt', 'notes.txt', 'Untitled-130', 'Untitled-130']);
+test('grupuri în ordinea căsuței: notițele cu o linie mai densă întâi, apoi ordinea taburilor', () => {
+  const g = searchGroups(notes, 'roi bug');
+  assert.deepStrictEqual(g.map((x) => x.note), ['=== AI ROI ?', '=== Cum definim', 'notes.txt']);
+  // în notiță: liniile cu mai multe cuvinte întâi, apoi în ordinea din text
+  assert.deepStrictEqual(g[0].hits.map((h) => [h.line, h.text]), [[3, '- ROI: bug rate'], [0, '=== AI ROI ?'], [2, '- Adoption % de bug report']]);
+  assert.deepStrictEqual(g[2].hits.map((h) => h.line), [2, 3]);
 });
 
-test('aceleași reguli ca search: toate cuvintele în notiță, fără diacritice; forma rândului', () => {
-  assert.deepStrictEqual(searchRows(notes, 'dora ADOPTIA').map((x) => x.note), ['Untitled-102', 'Untitled-102']);
-  const [row] = searchRows(notes, 'kent');
-  assert.deepStrictEqual(row, { note: 'notes.txt', uri: 'file:///d/%23%23%23sesiuni/2026-12-10/notes.txt', line: 0,
-    text: 'Kent Beck', saved: true, session: true, modified: 500, open: true });
+test('forma grupului: primul rând, linkurile, salvat / sesiune', () => {
+  const [g] = searchGroups(notes, 'dora metrics');
+  assert.deepStrictEqual(g, { note: '=== AI ROI ?', uri: 'untitled:Untitled-130', saved: false, session: false, modified: 300,
+    open: true, first: '=== AI ROI ?', hits: [{ line: 1, text: 'https://dora.dev/guides/dora-metrics/' }],
+    urls: ['https://dora.dev/guides/dora-metrics/'] });
+  const [k] = searchGroups(notes, 'kent');
+  assert.deepStrictEqual([k.note, k.saved, k.session, k.urls], ['notes.txt', true, true, []]);
 });
 
-test('ultimul cuvânt, tastat pe jumătate, se potrivește deja; k taie lista; gol = nimic', () => {
-  assert.strictEqual(searchRows(notes, 'kent be')[0].text, 'Kent Beck');
-  assert.strictEqual(searchRows(notes, 'roi', { k: 2 }).length, 2);
-  assert.deepStrictEqual(searchRows(notes, '  '), []);
-  assert.deepStrictEqual(searchRows(notes, 'zzqq'), []);
+test('aceleași reguli ca search: toate cuvintele în notiță, fără diacritice; ultimul cuvânt pe jumătate', () => {
+  assert.deepStrictEqual(searchGroups(notes, 'dora ADOPTIA').map((x) => x.note), ['=== Cum definim']);
+  assert.strictEqual(searchGroups(notes, 'kent be')[0].hits[0].text, 'Kent Beck');
+  assert.deepStrictEqual(searchGroups(notes, '  '), []);
+  assert.deepStrictEqual(searchGroups(notes, 'zzqq'), []);
 });
 
-test('la egalitate de dată, notița deschisă înaintea celei doar recente; liniile lungi se scurtează', () => {
-  const two = [
-    { key: 'file:///a.txt', label: 'a.txt', text: 'kafka ' + 'x'.repeat(500), modified: 5, open: false },
-    { key: 'untitled:Untitled-1', label: 'Untitled-1', text: 'kafka', modified: 5 },
-  ];
-  const r = searchRows(two, 'kafka');
-  assert.deepStrictEqual(r.map((x) => [x.note, x.open]), [['Untitled-1', true], ['a.txt', false]]);
-  assert.strictEqual(r[1].text.length, 300);
+test('cel mult 5 linii per notiță și k notițe; liniile lungi se scurtează; linie goală potrivită nu există', () => {
+  const many = [{ key: 'a', label: 'a', text: Array.from({ length: 9 }, (_, i) => `kafka ${i}`).join('\n') },
+    { key: 'b', label: 'b', text: 'kafka ' + 'x'.repeat(500) }];
+  const g = searchGroups(many, 'kafka');
+  assert.deepStrictEqual(g[0].hits.map((h) => h.line), [0, 1, 2, 3, 4]);
+  assert.strictEqual(g[1].hits[0].text.length, 300);
+  assert.strictEqual(searchGroups(many, 'kafka', { k: 1 }).length, 1);
 });

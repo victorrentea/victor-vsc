@@ -90,44 +90,48 @@ try {
   const noToken = await fetch(`http://127.0.0.1:${port}/note-search?q=kafka`);
   check('no token → 403', noToken.status === 403, String(noToken.status));
 
+  // Only this bench's own notes: the lab's VS Code remembers the note files other benches opened
+  // (its "recent files"), and finding those too is the feature, not a failure.
+  const own = (answer) => (answer.groups || []).filter((x) => x.uri.startsWith('untitled:') || x.uri.includes('/note-search/'));
   const r = await call('GET', '/note-search?q=kafka&k=10');
-  const byUri = Object.fromEntries((r.rows || []).map((x) => [x.uri.split('/').pop(), x]));
-  check('notes window answers with rows from both tabs, each note once', r.notes === true && r.rows.length === 2 && r.count === 2, JSON.stringify(r));
+  const byUri = Object.fromEntries(own(r).map((x) => [x.uri.split('/').pop(), x]));
+  check('notes window answers with a group per note, each note once', r.notes === true && own(r).length === 2, JSON.stringify(r));
   const untitled = byUri['untitled:Untitled-1'], saved = byUri['notes.txt'];
   // An untitled tab is labelled by its first line, and that label is the note's name.
   check('the unsaved untitled tab is found, as unsaved', !!untitled && untitled.saved === false && untitled.session === false
-    && untitled.note === '=== idei pentru workshop' && untitled.line === 2 && untitled.text === 'kafka: dead letter topic', JSON.stringify(untitled));
+    && untitled.note === '=== idei pentru workshop' && untitled.hits.length === 1 && untitled.hits[0].line === 2
+    && untitled.hits[0].text === 'kafka: dead letter topic', JSON.stringify(untitled));
   check('the session note is found, as saved + session', !!saved && saved.saved === true && saved.session === true
-    && saved.line === 2 && typeof saved.modified === 'number', JSON.stringify(saved));
-  check('the note edited last comes first', r.rows[0].uri === 'untitled:Untitled-1', JSON.stringify(r.rows.map((x) => x.uri)));
+    && saved.hits[0].line === 2 && typeof saved.modified === 'number' && saved.first === 'agenda', JSON.stringify(saved));
+  check('notes in the box\'s order: the tabs\' order', own(r)[0].uri.endsWith('notes.txt'), JSON.stringify(r.groups.map((x) => x.uri)));
 
   const accents = await call('GET', '/note-search?q=ADOPTIA%20ai');
-  check('accents and case ignored, all words', accents.rows.length === 1 && accents.rows[0].line === 1, JSON.stringify(accents.rows));
+  check('accents and case ignored, all words', accents.groups.length === 1 && accents.groups[0].hits[0].line === 1, JSON.stringify(accents.groups));
   const prefix = await call('GET', '/note-search?q=dead%20let');
-  check('last word half typed', prefix.rows.length === 1 && prefix.rows[0].uri === 'untitled:Untitled-1', JSON.stringify(prefix.rows));
+  check('last word half typed', prefix.groups.length === 1 && prefix.groups[0].uri === 'untitled:Untitled-1', JSON.stringify(prefix.groups));
   const none = await call('GET', '/note-search?q=zzqqxx');
-  check('nothing found → empty rows, still notes: true', none.notes === true && none.rows.length === 0, JSON.stringify(none));
+  check('nothing found → no groups, still notes: true', none.notes === true && none.groups.length === 0, JSON.stringify(none));
 
   // Reveal the saved note's line while the untitled tab is in front, then the untitled one back.
-  const a = await call('POST', '/note-reveal', { uri: saved.uri, line: saved.line });
+  const a = await call('POST', '/note-reveal', { uri: saved.uri, line: saved.hits[0].line });
   await win.waitForTimeout(600);
   let st = await call('GET', '/editor-state');
   check('reveal a saved note: its tab in front, caret on that line', a.status === 200 && st.activeFile === session
     && st.selection.start.line === 3 && st.selection.end.line === 3 && st.selection.start.character === 0, JSON.stringify([a, st]));
-  const b = await call('POST', '/note-reveal', { uri: untitled.uri, line: untitled.line });
+  const b = await call('POST', '/note-reveal', { uri: untitled.uri, line: untitled.hits[0].line });
   await win.waitForTimeout(600);
   st = await call('GET', '/editor-state');
   check('reveal an unsaved untitled tab: in front, caret on that line', b.status === 200 && b.wasOpen === true
     && /Untitled-1$/.test(st.activeFile) && st.selection.start.line === 3, JSON.stringify([b, st]));
   await win.waitForTimeout(3200);
   const again = await call('GET', '/note-search?q=kafka');
-  check('the untitled tab is still there, still unsaved', again.count === 2
-    && again.rows.some((x) => x.uri === 'untitled:Untitled-1' && x.saved === false), JSON.stringify(again));
+  check('the untitled tab is still there, still unsaved', own(again).length === 2
+    && again.groups.some((x) => x.uri === 'untitled:Untitled-1' && x.saved === false), JSON.stringify(again));
 
   const ghost = await call('POST', '/note-reveal', { uri: 'untitled:Untitled-99', line: 0 });
   await win.waitForTimeout(3200);
   const after = await call('GET', '/note-search?q=kafka');
-  check('an untitled tab that is not in this window → 404, nothing created', ghost.status === 404 && after.count === 2,
+  check('an untitled tab that is not in this window → 404, nothing created', ghost.status === 404 && own(after).length === 2,
     JSON.stringify([ghost, after.count]));
   const bad = await call('POST', '/note-reveal', { uri: 'https://example.com', line: 0 });
   check('not a note uri → 400', bad.status === 400, JSON.stringify(bad));
@@ -142,7 +146,7 @@ try {
 ({ app, win, call } = await launch(join(dir, 'project'), 'project'));
 try {
   const r = await call('GET', '/note-search?q=kafka');
-  check('a window with a folder answers notes: false, no rows', r.status === 200 && r.notes === false && r.rows.length === 0, JSON.stringify(r));
+  check('a window with a folder answers notes: false, no groups', r.status === 200 && r.notes === false && r.groups.length === 0, JSON.stringify(r));
   const v = await call('POST', '/note-reveal', { uri: 'file://' + join(dir, 'project', 'code.txt'), line: 0 });
   check('…and refuses to reveal', v.status === 404, JSON.stringify(v));
 } catch (e) {

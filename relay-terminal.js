@@ -618,7 +618,7 @@ function handle(req, res) {
   // 🔎 Victor Search (Victor Mac, ⌘Space) asks every window for the note lines matching the
   // words typed; only the folder-less notes window answers with rows (note-search.js).
   if (req.method === 'GET' && url.pathname === '/note-search') {
-    const k = Math.max(1, Math.min(50, parseInt(url.searchParams.get('k') || '20', 10) || 20));
+    const k = Math.max(1, Math.min(200, parseInt(url.searchParams.get('k') || '50', 10) || 50));
     noteSearch.rows(url.searchParams.get('q') || '', k).then(
       (out) => send(res, 200, out),
       (e) => send(res, 500, { ok: false, error: e.message }));
