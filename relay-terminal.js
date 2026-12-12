@@ -38,6 +38,7 @@ const { openDiff } = require('./diff');
 const { openReviewed, markEdited } = require('./review-open');
 const rangeFocus = require('./range-focus');
 const notesAppend = require('./notes-append');
+const noteSearch = require('./note-search');
 const commentFocus = require('./comment-focus');
 
 /** Where the relay looks for us. Fixed, and deliberately not under the relay's
@@ -606,6 +607,36 @@ function handle(req, res) {
       try {
         const run = url.pathname === '/notes-append' ? notesAppend.append : notesAppend.unappend;
         const { code, body: out } = await run(vscode, parsed);
+        send(res, code, out);
+      } catch (e) {
+        send(res, 500, { ok: false, error: e.message });
+      }
+    });
+    return;
+  }
+
+  // 🔎 Victor Search (Victor Mac, ⌘Space) asks every window for the note lines matching the
+  // words typed; only the folder-less notes window answers with rows (note-search.js).
+  if (req.method === 'GET' && url.pathname === '/note-search') {
+    const k = Math.max(1, Math.min(50, parseInt(url.searchParams.get('k') || '20', 10) || 20));
+    noteSearch.rows(url.searchParams.get('q') || '', k).then(
+      (out) => send(res, 200, out),
+      (e) => send(res, 500, { ok: false, error: e.message }));
+    return;
+  }
+
+  // …and comes back to the same window with the picked row: that tab to the front, the caret
+  // on that line, the window raised. Body: { uri, line } (line 0-based, as `/note-search` gave it).
+  if (req.method === 'POST' && url.pathname === '/note-reveal') {
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 100_000) req.destroy(); });
+    req.on('end', async () => {
+      let parsed;
+      try { parsed = JSON.parse(body || '{}'); } catch (_) {
+        return send(res, 400, { ok: false, error: 'expected JSON' });
+      }
+      try {
+        const { code, body: out } = await noteSearch.revealAt(parsed.uri, parsed.line);
         send(res, code, out);
       } catch (e) {
         send(res, 500, { ok: false, error: e.message });

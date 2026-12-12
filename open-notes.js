@@ -612,4 +612,7 @@ function register(context) {
   }
 }
 
-module.exports = { register, rememberClosed, backupUri, countLines, linesCell, whenCell, sortNotes, previewLines };
+/** Când a fost editată ultima oară notița (ștampila proprie), sau 0. Pentru `/note-search`. */
+function stampOf(key) { return stamps[key] || 0; }
+
+module.exports = { register, rememberClosed, backupUri, countLines, linesCell, whenCell, sortNotes, previewLines, isSessionNote, stampOf };

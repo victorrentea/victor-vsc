@@ -14,6 +14,7 @@
 // iar el îi mută focusul în input — tastarea continuă acolo.
 
 const vscode = require('vscode');
+const path = require('path');
 
 /** „Adopție" → „adoptie": fără diacritice, lowercase, ca să găsești ce ai scris în grabă. */
 function fold(text) {
@@ -48,6 +49,35 @@ function search(docs, query, { maxHitsPerDoc = 5 } = {}) {
   }
   out.sort((a, b) => b.best - a.best);
   return out;
+}
+
+/**
+ * Partea pură a lui `GET /note-search` (Victor Search, ⌘Space pe Mac): aceleași reguli ca
+ * `search` — nu o a doua potrivire — dar rezultatul e o listă plată de RÂNDURI, cele mai bune
+ * întâi: liniile care au toate cuvintele înaintea potrivirilor împrăștiate prin notiță, apoi
+ * cele cu mai multe cuvinte; la egalitate, notița editată mai recent, apoi cea deschisă, apoi
+ * ordinea din notiță. Ultimul cuvânt tastat pe jumătate se potrivește deja: `search` caută
+ * fragmente, nu cuvinte întregi. `docs` = [{ key, label, text, modified?, saved?, session?, open? }].
+ */
+function searchRows(docs, query, { k = 20, perDoc = 3 } = {}) {
+  const words = terms(query);
+  if (!words.length) return [];
+  const byKey = new Map(docs.map((d) => [d.key, d]));
+  const rows = [];
+  for (const r of search(docs, query, { maxHitsPerDoc: perDoc })) {
+    const doc = byKey.get(r.key);
+    for (const h of r.hits) {
+      if (!h.text.trim()) continue;
+      rows.push({
+        note: r.label, uri: r.key, line: h.line, text: h.text.trim().slice(0, 300),
+        saved: !!doc.saved, session: !!doc.session, modified: doc.modified || null,
+        open: doc.open !== false, all: h.score === words.length, score: h.score,
+      });
+    }
+  }
+  rows.sort((a, b) => (b.all - a.all) || (b.score - a.score) || ((b.modified || 0) - (a.modified || 0))
+    || (b.open - a.open) || a.note.localeCompare(b.note) || (a.line - b.line));
+  return rows.slice(0, Math.max(1, k)).map(({ all, score, ...row }) => row);
 }
 
 /** Taburile text din fereastră, cu textul lor. Un untitled restaurat din backup se încarcă abia
@@ -100,6 +130,81 @@ async function recentFiles(skip) {
     } catch (_) { /* șters, mutat, fără drept de citire — sărim */ }
   }));
   return docs;
+}
+
+// ── `GET /note-search` și `POST /note-reveal` (relay-terminal.js) ─────────────────────────────
+// Victor Search (Victor Mac) întreabă fiecare fereastră din registru; răspunde cu notițe doar
+// fereastra FĂRĂ folder — cea de notițe. Celelalte spun `notes: false`, fără să citească nimic.
+// Textele se țin câteva secunde (o interogare per tastă), iar fișierele recente un minut și
+// doar cele care arată a notițe: lista „recent" a aplicației e plină de cod din toate proiectele.
+const DOCS_TTL = 3000;
+const RECENT_TTL = 60000;
+let docsCache = { at: 0, docs: null };
+let recentCache = { at: 0, docs: [] };
+
+function isNotesWindow() {
+  return !(vscode.workspace.workspaceFolders || []).length;
+}
+
+function looksLikeNote(uri) {
+  return require('./open-notes').isSessionNote(uri) || /\.(txt|md)$/i.test(uri.path);
+}
+
+async function noteDocs(now = Date.now()) {
+  if (docsCache.docs && now - docsCache.at < DOCS_TTL) return docsCache.docs;
+  const { isSessionNote, stampOf } = require('./open-notes');
+  const dirty = new Set(vscode.workspace.textDocuments.filter((d) => d.isDirty).map((d) => d.uri.toString()));
+  const describe = async (d, open) => {
+    let modified = open ? stampOf(d.key) : 0;
+    if (d.uri.scheme === 'file') {
+      try { modified = Math.max(modified, (await vscode.workspace.fs.stat(d.uri)).mtime); } catch (_) { /* șters între timp */ }
+    }
+    return {
+      key: d.key, label: d.label.replace(/ \(recent\)$/, ''), text: d.text, open,
+      modified: modified || null, session: isSessionNote(d.uri),
+      saved: d.uri.scheme === 'file' && !dirty.has(d.key),
+    };
+  };
+  const open = await openNotes();
+  if (now - recentCache.at >= RECENT_TTL) {
+    const all = await recentFiles(new Set());
+    recentCache = { at: now, docs: all.filter((d) => looksLikeNote(d.uri)) };
+  }
+  const openKeys = new Set(open.map((d) => d.key));
+  const docs = await Promise.all([
+    ...open.map((d) => describe(d, true)),
+    ...recentCache.docs.filter((d) => !openKeys.has(d.key)).map((d) => describe(d, false)),
+  ]);
+  docsCache = { at: now, docs };
+  return docs;
+}
+
+/** Răspunsul lui `GET /note-search?q=…&k=…`. */
+async function rows(query, k) {
+  if (!isNotesWindow()) return { ok: true, notes: false, rows: [] };
+  const docs = await noteDocs();
+  return { ok: true, notes: true, count: docs.length, words: terms(query), rows: searchRows(docs, query, { k }) };
+}
+
+/** `POST /note-reveal` { uri, line }: tab-ul în față, caret-ul pe linia aia (0-based), centrată,
+ *  fereastra ridicată. Un `untitled:` există doar în fereastra care l-a dat — de-aia apelantul
+ *  vine înapoi la același listener. `{ code, body }`. */
+async function revealAt(uriString, line) {
+  let uri;
+  try { uri = vscode.Uri.parse(String(uriString || ''), true); } catch (_) { uri = null; }
+  if (!uri || !['untitled', 'file'].includes(uri.scheme)) return { code: 400, body: { ok: false, error: 'expected an untitled: or file: uri' } };
+  if (!isNotesWindow()) return { code: 404, body: { ok: false, error: 'not the notes window' } };
+  const isOpen = vscode.window.tabGroups.all.some((g) => g.tabs.some((t) =>
+    t.input instanceof vscode.TabInputText && t.input.uri.toString() === uri.toString()));
+  if (uri.scheme === 'untitled' && !isOpen) return { code: 404, body: { ok: false, error: 'no such untitled tab in this window' } };
+  let doc;
+  try { doc = await vscode.workspace.openTextDocument(uri); } catch (e) { return { code: 404, body: { ok: false, error: e.message } }; }
+  const editor = await vscode.window.showTextDocument(doc, { preview: false });
+  const at = new vscode.Position(Math.max(0, Math.min(doc.lineCount - 1, Number(line) || 0)), 0);
+  editor.selection = new vscode.Selection(at, at);
+  editor.revealRange(new vscode.Range(at, at), vscode.TextEditorRevealType.InCenter);
+  await vscode.commands.executeCommand('workbench.action.focusWindow');
+  return { code: 200, body: { ok: true, note: path.basename(uri.path), line: at.line, wasOpen: isOpen } };
 }
 
 /** Linkurile dintr-o notiță, o dată fiecare, în ordinea apariției. */
@@ -202,4 +307,4 @@ function register(context) {
   context.subscriptions.push(item);
 }
 
-module.exports = { register, search, fold, urls };
+module.exports = { register, search, searchRows, rows, revealAt, fold, urls };
