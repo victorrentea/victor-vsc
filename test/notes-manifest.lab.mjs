@@ -79,7 +79,10 @@ try {
   await win.keyboard.press('Meta+n');
   await win.waitForTimeout(1200);
   for (const line of ['=== idei pentru workshop', 'adopția AI în echipe', 'kafka: dead letter topic']) {
-    await win.keyboard.insertText(line); await win.keyboard.press('Enter'); await win.waitForTimeout(150);
+    // Escape first: with a suggestion list still open, Enter accepts a suggestion instead of breaking the
+    // line (seen once: the next line began with a stray "In").
+    await win.keyboard.insertText(line); await win.waitForTimeout(150); await win.keyboard.press('Escape');
+    await win.keyboard.press('Enter'); await win.waitForTimeout(150);
   }
   // How long until VS Code writes the hot-exit backup of what was just typed?
   const typedAt = Date.now();
@@ -104,6 +107,9 @@ try {
   check('manifest lists both tabs', m.tabs.length === 2 && !!u && !!s, JSON.stringify(m));
   check('untitled tab: labelled by its first line, text reachable', u.label === '=== idei pentru workshop' && u.kind === 'untitled'
     && u.dirty === true && textOf(u).includes('kafka: dead letter topic'), JSON.stringify(u));
+  // Exactly what was typed, line for line: nothing of the backup's header row, nothing the editor added.
+  check('untitled tab: the text is exactly the lines typed', textOf(u) === '=== idei pentru workshop\nadopția AI în echipe\nkafka: dead letter topic\n',
+    JSON.stringify(textOf(u)));
   check('saved session note: its path, session, clean', s.path === session && s.session === true && s.dirty === false && !s.backup && !s.text,
     JSON.stringify(s));
 
@@ -135,10 +141,10 @@ try {
 try {
   const u = afterQuit.tabs.find((t) => t.uri === 'untitled:Untitled-1');
   const r = await call('POST', '/note-reveal', { uri: u.uri, line: 2 });
-  await win.waitForTimeout(600);
+  await win.waitForTimeout(1500); // past the two re-checks of the caret (250 ms, 900 ms)
   const st = await call('GET', '/editor-state');
   check('restarted: the untitled tab is back and takes the reveal', r.status === 200 && /Untitled-1$/.test(st.activeFile || '')
-    && st.selection.start.line === 3, JSON.stringify([r, st]));
+    && st.selection.start.line === 3 && st.selection.end.line === 3 && st.selection.start.character === 0, JSON.stringify([r, st]));
   const found = await call('GET', '/note-search?q=ultimul%20rand');
   check('restarted: its last words are still there', found.groups.length === 1 && found.groups[0].uri === 'untitled:Untitled-1', JSON.stringify(found));
 } catch (e) {

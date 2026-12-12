@@ -198,8 +198,21 @@ async function revealAt(uriString, line) {
   try { doc = await vscode.workspace.openTextDocument(uri); } catch (e) { return { code: 404, body: { ok: false, error: e.message } }; }
   const editor = await vscode.window.showTextDocument(doc, { preview: false });
   const at = new vscode.Position(Math.max(0, Math.min(doc.lineCount - 1, Number(line) || 0)), 0);
-  editor.selection = new vscode.Selection(at, at);
-  editor.revealRange(new vscode.Range(at, at), vscode.TextEditorRevealType.InCenter);
+  const place = () => {
+    editor.selection = new vscode.Selection(at, at);
+    editor.revealRange(new vscode.Range(at, at), vscode.TextEditorRevealType.InCenter);
+  };
+  place();
+  // Right after a start, the editor puts back the selection it had at quit a moment AFTER the tab
+  // is shown (seen on the bench: the caret set here became the old selection again). So the caret
+  // is checked twice more and put back if something else moved it — only while this tab is still
+  // the one in front.
+  for (const ms of [250, 900]) {
+    setTimeout(() => {
+      const now = vscode.window.activeTextEditor;
+      if (now && now.document === doc && !(now.selection.isEmpty && now.selection.active.isEqual(at))) place();
+    }, ms);
+  }
   await vscode.commands.executeCommand('workbench.action.focusWindow');
   return { code: 200, body: { ok: true, note: path.basename(uri.path), line: at.line, wasOpen: isOpen } };
 }
