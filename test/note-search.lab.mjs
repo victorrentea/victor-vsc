@@ -9,7 +9,7 @@
 // Fereastra de notițe = cea fără folder: un `notes.txt` de sesiune salvat + un `Untitled-1`
 // nesalvat. Apoi o fereastră CU folder, care trebuie să spună `notes: false`.
 import { _electron as electron } from '../md-wysiwyg/node_modules/playwright/index.mjs';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -34,7 +34,9 @@ const check = (title, ok, detail = '') => {
   if (!ok) failed = true;
 };
 
-async function launch(target) {
+async function launch(target, folder = null) {
+  // Hot exit would bring back the last launch's window and its Untitled-1.
+  rmSync(join(portable, 'user-data', 'Backups'), { recursive: true, force: true });
   const before = new Set(readdirSync(registry));
   const app = await electron.launch({
     executablePath: '/Applications/Visual Studio Code.app/Contents/MacOS/Code',
@@ -49,12 +51,18 @@ async function launch(target) {
   const cdp = await win.context().newCDPSession(win);
   await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await win.waitForTimeout(6000);
-  // The lab's own listener: the newest registry entry that appeared since launch (a lab window
-  // closed a moment ago can leave its file behind: `app.close()` does not wait for `deactivate`).
-  const mine = readdirSync(registry).filter((f) => f.startsWith('vscode-') && !before.has(f))
-    .sort((a, b) => statSync(join(registry, a)).mtimeMs - statSync(join(registry, b)).mtimeMs);
-  if (!mine.length) throw new Error('no new registry entry');
-  const { port, token } = JSON.parse(readFileSync(join(registry, mine[mine.length - 1]), 'utf8'));
+  // The lab's own listener: among the registry entries that appeared since launch, the one whose
+  // window has the folder asked for (none = the notes window). A lab window closed a moment ago
+  // can leave its file behind — `app.close()` does not wait for `deactivate` — and it no longer answers.
+  let port, token;
+  for (const f of readdirSync(registry).filter((f) => f.startsWith('vscode-') && !before.has(f))) {
+    const entry = JSON.parse(readFileSync(join(registry, f), 'utf8'));
+    try {
+      const ping = await (await fetch(`http://127.0.0.1:${entry.port}/ping`, { headers: { 'x-relay-token': entry.token } })).json();
+      if (ping.folder === folder) ({ port, token } = entry);
+    } catch (_) { /* gone */ }
+  }
+  if (!port) throw new Error(`no new window with folder ${folder}`);
   const call = async (method, path, body) => {
     const r = await fetch(`http://127.0.0.1:${port}${path}`, {
       method, headers: { 'x-relay-token': token, 'content-type': 'application/json' }, body: body && JSON.stringify(body),
@@ -84,7 +92,7 @@ try {
 
   const r = await call('GET', '/note-search?q=kafka&k=10');
   const byUri = Object.fromEntries((r.rows || []).map((x) => [x.uri.split('/').pop(), x]));
-  check('notes window answers with rows from both tabs', r.notes === true && r.rows.length === 2, JSON.stringify(r));
+  check('notes window answers with rows from both tabs, each note once', r.notes === true && r.rows.length === 2 && r.count === 2, JSON.stringify(r));
   const untitled = byUri['untitled:Untitled-1'], saved = byUri['notes.txt'];
   // An untitled tab is labelled by its first line, and that label is the note's name.
   check('the unsaved untitled tab is found, as unsaved', !!untitled && untitled.saved === false && untitled.session === false
@@ -131,7 +139,7 @@ try {
 }
 
 // 2. A project window: not the notes window, so it has nothing to say.
-({ app, win, call } = await launch(join(dir, 'project')));
+({ app, win, call } = await launch(join(dir, 'project'), 'project'));
 try {
   const r = await call('GET', '/note-search?q=kafka');
   check('a window with a folder answers notes: false, no rows', r.status === 200 && r.notes === false && r.rows.length === 0, JSON.stringify(r));

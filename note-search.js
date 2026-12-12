@@ -170,10 +170,16 @@ async function noteDocs(now = Date.now()) {
     const all = await recentFiles(new Set());
     recentCache = { at: now, docs: all.filter((d) => looksLikeNote(d.uri)) };
   }
-  const openKeys = new Set(open.map((d) => d.key));
+  // A recent file that is also an open tab is the same note once — also when the two were
+  // reached by different spellings of the path (a symlink; Drive's two mount points).
+  const real = (uri) => {
+    if (uri.scheme !== 'file') return uri.toString();
+    try { return require('fs').realpathSync(uri.fsPath); } catch (_) { return uri.fsPath; }
+  };
+  const openPaths = new Set(open.map((d) => real(d.uri)));
   const docs = await Promise.all([
     ...open.map((d) => describe(d, true)),
-    ...recentCache.docs.filter((d) => !openKeys.has(d.key)).map((d) => describe(d, false)),
+    ...recentCache.docs.filter((d) => !openPaths.has(real(d.uri))).map((d) => describe(d, false)),
   ]);
   docsCache = { at: now, docs };
   return docs;
