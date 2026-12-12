@@ -43,7 +43,8 @@ async function launch(target, folder = null) {
     args: [`--user-data-dir=${join(lab, 'ud')}`, `--extensions-dir=${join(lab, 'ed')}`, '--disable-workspace-trust',
       '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling',
       '--skip-welcome', '--skip-release-notes', '--disable-updates', '-n', target],
-    env: { ...process.env, VSCODE_PORTABLE: portable },
+    // The bench's own manifest: without this the notes window would write Victor's real one.
+    env: { ...process.env, VSCODE_PORTABLE: portable, VICTOR_NOTES_MANIFEST: join(dir, 'manifest.json') },
     timeout: 60000,
   });
   const win = await app.firstWindow();
